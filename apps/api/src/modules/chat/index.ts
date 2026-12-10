@@ -1,16 +1,62 @@
-import { z } from 'zod';
-import { defineModule } from '../../core/modules/types.js';
+import { CHAT_CLINIC_EDITABLE_SETTINGS, type ChatPublicSettings, type ChatSettings, ChatSettingsSchema } from '@jornada/shared';
+import { type ModuleContext, defineModule } from '../../core/modules/types.js';
+import { businessHoursLabel } from './hours.js';
+import { registerChatRealtime } from './realtime.js';
+import { chatRoutes } from './routes.js';
+import { seedChatDemo } from './seed.js';
+import { CHAT_JOBS, type ChatAutoReplyJob, type ChatNotifyJob, ChatServiceImpl } from './service.js';
 
-/** Module "chat" — stub (routes, schema and services are implemented by the module agent). */
+/**
+ * Module "chat" — Mensagens (docs/MODULES.md → Módulo chat): one conversation per patient with the
+ * clinic team, realtime (Socket.IO), push, quick replies, out-of-hours auto reply and a channel
+ * adapter seam for a future WhatsApp module.
+ *
+ * One service instance per core (app/script): created on first use by `routes` or `onReady`.
+ */
+const services = new WeakMap<object, ChatServiceImpl>();
+
+function serviceFor(ctx: ModuleContext): ChatServiceImpl {
+  let svc = services.get(ctx.services);
+  if (!svc) {
+    svc = new ChatServiceImpl(ctx);
+    services.set(ctx.services, svc);
+  }
+  return svc;
+}
+
 export const chatModule = defineModule({
   key: 'chat',
-  settingsSchema: z.object({}).default({}),
-  publicSettings: () => ({}),
-  routes: async (app) => {
-    app.get('/ping', { schema: { response: { 200: z.object({ module: z.literal('chat') }) } } }, async () => ({
-      module: 'chat' as const,
-    }));
+  settingsSchema: ChatSettingsSchema,
+  publicSettings: (s: ChatSettings): ChatPublicSettings => ({
+    teamName: s.teamName,
+    teamInitials: s.teamInitials,
+    businessHoursLabel: s.businessHoursLabel || businessHoursLabel(s.businessHours),
+    whatsappNotice: s.whatsappNotice,
+    allowAttachments: s.allowAttachments,
+  }),
+  clinicEditableSettings: [...CHAT_CLINIC_EDITABLE_SETTINGS],
+  routes: async (app, ctx) => {
+    await chatRoutes(app, ctx, serviceFor(ctx));
   },
+  onReady: async (ctx) => {
+    const chat = serviceFor(ctx);
+    ctx.services.provide('chat', chat);
+    await ctx.jobs.register<ChatNotifyJob>(CHAT_JOBS.notify, (data) => chat.deliverNotifications(data), {
+      retryLimit: 3,
+      retryDelay: 30,
+      retryBackoff: true,
+      expireInSeconds: 120,
+    });
+    await ctx.jobs.register<ChatAutoReplyJob>(
+      CHAT_JOBS.autoReply,
+      async (data) => {
+        await chat.autoReply(data);
+      },
+      { retryLimit: 2, retryDelay: 15, expireInSeconds: 60 },
+    );
+    registerChatRealtime(ctx, chat);
+  },
+  seedDemo: seedChatDemo,
 });
 
 export default chatModule;

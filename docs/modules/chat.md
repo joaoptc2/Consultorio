@@ -1,0 +1,136 @@
+# Módulo `chat` — Mensagens (API)
+
+Complementa `docs/MODULES.md → Módulo chat` (o contrato) com o que foi implementado na API. Código em
+`apps/api/src/modules/chat/`, DTOs em `packages/shared/src/dto/chat.ts` (tudo prefixado `Chat`/`CHAT_`).
+
+## Visão geral
+
+- Uma conversa por paciente (`chat_conversations`, único por `tenant_id + patient_id`), atendida pela equipe.
+- Toda mensagem fica em `chat_messages`, qualquer que seja o canal. Hoje só existe o canal `app` (a PWA).
+- Rotas em `/api/m/chat` (guard do core: sessão + módulo ligado → `403 MODULE_DISABLED`).
+- Permissões: `chat.self` (paciente), `chat.read` / `chat.reply` / `chat.assign` (admin, médico, equipe) e
+  `chat.quick_replies.manage` (só admin).
+
+## Modelo de dados (`migrations/0000_init.sql`)
+
+| Tabela | Observações |
+| --- | --- |
+| `chat_conversations` | Campos do contrato + `assigned_at`, `last_patient_message_at`, `last_staff_message_at` (para “aguardando resposta”), `auto_reply_at` (janela de 12h), `closed_at`, `closed_by`, `updated_at`. Índices `(tenant_id, last_message_at desc, id desc)` e `(tenant_id, assigned_to)`. |
+| `chat_messages` | Campos do contrato + `kind` (`message`/`auto_reply`), `external_id` (id no provedor externo), `client_id` (idempotência do envio, único por conversa), `metadata` (jsonb), `deleted_by`. `created_at` usa `clock_timestamp()` (microssegundos) e os cursores carregam essa precisão. |
+| `chat_message_files` | `(message_id, file_id)`, `position`; um arquivo só pode estar em uma mensagem. |
+| `chat_quick_replies` | `title`, `body`, `sort_order` (campo `order` no DTO), `created_by`. Máx. 100 por clínica. |
+
+## Configurações (`ChatSettingsSchema`)
+
+| Chave | Padrão | Notas |
+| --- | --- | --- |
+| `teamName` | `''` | Vazio → “Equipe {nome da clínica}”. |
+| `teamInitials` | `''` | Vazio → iniciais do nome da clínica (“Fadel Clinic” → “FC”). Máx. 3. |
+| `businessHoursLabel` | `''` | Vazio → gerado de `businessHours` (“Seg a sex, 8h às 18h”). |
+| `businessHours` | seg–sex 08:00–18:00 | `{ sun..sat: [{ start: 'HH:MM', end: 'HH:MM' }] }`, fim exclusivo, fuso da clínica, até 4 intervalos por dia. |
+| `outOfHoursAutoReply` | texto padrão | `''`/`null` desliga. Aceita `{horario}` e `{equipe}`. |
+| `whatsappNotice` | `null` | Banner da tela do paciente. |
+| `allowAttachments` | `true` | Anexos (imagem/PDF) para paciente e equipe. |
+| `notifyRoles` | `['admin', 'staff']` | Quem é avisado de mensagem do paciente quando a conversa não tem responsável. |
+
+Todas são editáveis pela clínica. Configurações públicas (bootstrap): `teamName`, `teamInitials`,
+`businessHoursLabel` (já resolvido), `whatsappNotice`, `allowAttachments`. Nome e iniciais com fallback já
+resolvido vêm em `GET /me/conversation → team`.
+
+## Regras implementadas
+
+- **Rótulos**: equipe para o paciente = “{primeiro nome} · {cargo}”; médico = nome completo (“Dr. Samir
+  Fádels”); mensagens `system` = nome da equipe. `senderShortName` (“Dr. Samir”, “Ana”) para a visão da equipe.
+- **Não lidas**: paciente = mensagens `staff`/`system` depois de `patient_last_read_at`; equipe = mensagens do
+  paciente depois de `staff_last_read_at` (marcador compartilhado pela equipe). Enviar mensagem marca como lido
+  para quem enviou. Ler a conversa também marca como lidas as notificações `chat.*` dela no sino.
+- **Aguardando resposta**: conversa aberta cuja última mensagem do paciente é posterior à última da equipe
+  (resposta automática e mensagens `system` não contam como resposta).
+- **Fora do horário**: job `chat.auto-reply` após mensagem do paciente; envia `system`/`auto_reply` se o horário
+  de recebimento (fuso da clínica) estiver fora de `businessHours`, se ninguém da equipe respondeu nesse meio
+  tempo e se não houve resposta automática nas últimas 12h (reserva atômica de `auto_reply_at`). Sem push.
+- **Notificações** (job `chat.notify`, assíncrono): mensagem do paciente → responsável (se ativo) ou
+  `notifyRoles`; mensagem da equipe/sistema → adaptador do canal (`app` = sino + Web Push, `url: /mensagens`,
+  `tag: chat-<conversa>`). Se o outro lado já leu a mensagem quando o job roda, o sino/push do canal `app` é
+  pulado. Encaminhar (`assign`) notifica o novo responsável (`chat.assigned`), exceto se ele mesmo se atribuiu.
+- **Mensagens de outros módulos**: `ctx.services.get('chat').postMessage(...)` (agenda etc.). Corpo
+  sanitizado e cortado em 4000; `403 MODULE_DISABLED` se o chat estiver desligado; paciente desativado → `409`.
+- **Envio**: corpo sanitizado (controle/zero-width removidos, quebras normalizadas). `clientId` opcional torna o
+  envio idempotente (repetição → `200` com a mesma mensagem). Limite de 60 envios/min por usuário.
+- **Anexos**: upload pelo core (`POST /api/files`, `purpose: 'chat.attachment'`, `patientId` = paciente da
+  conversa; a equipe precisa enviar `patientId`). O arquivo precisa ter sido enviado por quem manda a mensagem.
+- **Apagar**: só o autor, até 24h; exclusão lógica (`body: ''` e `deletedAt` no DTO, evento
+  `chat:message:updated`, auditado). Prévia vira “Mensagem apagada” se era a última.
+- **Fechar/reabrir**: mensagem do paciente reabre a conversa. Por padrão a caixa lista só abertas.
+- **Subtítulo** (“Mastopexia com prótese · Dr. Samir”): via `ctx.services.get('journey').getPatientSummaries`
+  somente quando o journey está ligado; falhas viram `null`.
+- **Auditoria**: `chat.conversation.view` (primeira página de mensagens aberta pela equipe),
+  `chat.conversation.assign`, `chat.conversation.close|reopen`, `chat.message.delete`, `chat.quick_reply.*`.
+
+## API (`/api/m/chat`)
+
+Paciente (`chat.self`):
+
+| Rota | Corpo/consulta → resposta |
+| --- | --- |
+| `GET /me/conversation` | → `ChatPatientConversation` (cria se não existir) |
+| `GET /me/messages?before=&limit=` | → `ChatMessagePage` (`items` do mais antigo ao mais novo; `nextCursor` para as anteriores) |
+| `POST /me/messages` | `ChatSendMessageBody { body, fileIds?, clientId? }` → `201 ChatMessage` (`200` se repetido) |
+| `DELETE /me/messages/:messageId` | → `ChatMessage` apagada |
+| `POST /me/read` | → `ChatReadResponse { ok, readAt, unreadCount }` |
+| `GET /me/unread-count` | → `{ count }` |
+
+Equipe:
+
+| Rota | Permissão | Corpo/consulta → resposta |
+| --- | --- | --- |
+| `GET /conversations?filter=all\|unread\|awaiting\|mine&q=&status=open\|closed\|all&cursor=&limit=` | `chat.read` | → `ChatConversationListResponse` |
+| `GET /conversations/:id` | `chat.read` | → `ChatConversationDetail` |
+| `GET /conversations/:id/messages?before=&limit=` | `chat.read` | → `ChatMessagePage` |
+| `POST /conversations/:id/messages` | `chat.reply` | `ChatSendMessageBody` → `201 ChatMessage` |
+| `DELETE /conversations/:id/messages/:messageId` | `chat.reply` | → `ChatMessage` |
+| `POST /conversations/:id/read` | `chat.read` | → `ChatReadResponse` |
+| `POST /conversations/:id/assign` | `chat.assign` | `{ userId: uuid \| null }` → `ChatConversationSummary` |
+| `POST /conversations/:id/close` · `/reopen` | `chat.reply` | → `ChatConversationSummary` |
+| `GET /patients/:patientId/conversation` | `chat.read` | → `ChatConversationDetail` (cria se não existir) |
+| `GET /unread-count` | `chat.read` | → `{ count, conversations }` |
+| `GET /stats` | `chat.read` | → `ChatStats { awaitingReply, byChannel, unreadConversations, unreadMessages, openConversations, mine }` |
+| `GET /quick-replies` | `chat.reply` | → `{ items: ChatQuickReply[] }` |
+| `POST /quick-replies` | `chat.quick_replies.manage` | `{ title, body }` → `201 ChatQuickReply` |
+| `PATCH /quick-replies/:id` | `chat.quick_replies.manage` | `{ title?, body? }` → `ChatQuickReply` |
+| `PUT /quick-replies/order` | `chat.quick_replies.manage` | `{ ids }` (todas, uma vez cada) → `{ items }` |
+| `DELETE /quick-replies/:id` | `chat.quick_replies.manage` | → `{ ok: true }` |
+
+## Tempo real (Socket.IO)
+
+| Evento | Direção | Payload |
+| --- | --- | --- |
+| `chat:message` | servidor → paciente e `t:<tenant>:staff` | `ChatMessageEvent` (`conversation` resumida só na sala da equipe) |
+| `chat:message:updated` | idem | `ChatMessageEvent` (mensagem apagada) |
+| `chat:read` | servidor → paciente e equipe | `ChatReadEvent { conversationId, patientId, reader, userId, readAt }` |
+| `chat:conversation` | servidor → equipe | `ChatConversationEvent { change: assigned\|closed\|reopened\|read, conversation }` |
+| `chat:typing` | cliente → servidor | `{ conversationId?, typing }` (paciente omite o id; equipe envia) |
+| `chat:typing` | servidor → cliente | `ChatTypingEvent`; para o paciente sem identidade (`userId/name: null`), para a equipe com `name` |
+
+`typing: true` é limitado a um repasse a cada 2 s por socket/conversa; `typing: false` sempre passa.
+
+## Serviço, eventos e jobs
+
+- `ctx.services.provide('chat')`: `postMessage`, `getUnreadForPatient`, `getConversationIdForPatient`.
+- Evento `chat.message.created { tenantId, conversationId, messageId, patientId, senderType }`.
+- Jobs: `chat.notify` (3 tentativas, backoff) e `chat.auto-reply` (singleton por conversa).
+
+## Canais e WhatsApp (futuro)
+
+`channels.ts` define `ChannelAdapter { channel, send(OutboundChatMessage), receive?(payload) }` e o
+`ChannelRegistry` (canal desconhecido → `app`). Um módulo `whatsapp` futuro não importa este módulo: o contrato
+`ChatService` em `core/services/contracts.ts` ganha `registerChannel(adapter)` e `receiveInbound(...)`, que este
+módulo repassa para `ChannelRegistry.register()` e `ChatServiceImpl.receiveInbound()`. Mensagens recebidas por
+WhatsApp mudam o canal da conversa; respostas da equipe saem pelo adaptador do canal e guardam `external_id`.
+
+## Dados de demonstração
+
+`seedDemo` (Clínica Fadel): 5 respostas rápidas e as conversas do protótipo (Mariana, Carla, Juliana, Beatriz,
+Fernanda) com horários relativos ao dia da carga no fuso da clínica — 5 aguardando resposta, 3 com mensagens
+não lidas pela equipe (Carla, Juliana, Beatriz). Nada fica no futuro: se a carga roda cedo, a conversa é
+deslocada para terminar 2 min antes. Tudo pelo canal `app`.
