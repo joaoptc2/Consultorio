@@ -1,0 +1,382 @@
+# Jornada — Arquitetura (contrato de implementação)
+
+> Este documento é o **contrato** do projeto. Todo código deve segui-lo. Se algo aqui estiver
+> ambíguo, escolha a opção mais simples e coerente e documente a decisão em `docs/DECISIONS.md`.
+> Código, identificadores e comentários em **inglês**; textos de interface e documentação para o
+> usuário em **português do Brasil**.
+
+## 1. Visão geral
+
+Webapp **PWA** (instalável no Android e no iOS pela tela de início) para acompanhamento da jornada
+cirúrgica do paciente de clínicas de cirurgia plástica. Requisitos estruturais:
+
+1. **White label** — cada clínica (tenant) tem marca, cores, tipografia, raios, logo, ícones do app,
+   nome do app e textos próprios. Nada de marca fixa no código. A primeira cliente é a “Fadel Clinic”
+   (protótipo em `docs/prototype/`), mas ela é só um tenant de exemplo no seed.
+2. **Multi-tenant por domínio** — uma instalação (um VPS) atende N clínicas. O tenant é resolvido pelo
+   `Host` da requisição (`app.fadelclinic.com.br` → tenant `fadel`). Uma instalação com uma única
+   clínica é só o caso N=1.
+3. **Modular** — funcionalidades vivem em módulos (`journey`, `chat`, `agenda` inicialmente) que são
+   ligados/desligados **por tenant** pelo operador da plataforma. Desligar um módulo some com rotas de
+   API (403 `MODULE_DISABLED`), itens de menu, widgets, slots e jobs para aquele tenant, sem quebrar
+   nada. Módulos não importam código uns dos outros; conversam pelo core (eventos, serviços, slots).
+4. **Hospedagem**: VPS Hostinger (Ubuntu 24.04 + Docker Compose + Caddy com HTTPS automático, inclusive
+   para domínios de clínicas via *on-demand TLS*).
+
+Perfis de usuário:
+
+| Perfil | Onde | O que faz |
+|---|---|---|
+| `platform admin` | `/plataforma` | Operador da plataforma (você). Cria clínicas, domínios, edita **toda a aparência**, liga/desliga módulos e suas configurações. Tabela própria (`platform_admins`), não pertence a tenant. |
+| `admin` | `/painel` | Gestor da clínica: equipe, pacientes, conteúdos (modelos de jornada, respostas rápidas, tipos de agendamento), integrações (Google). |
+| `doctor` | `/painel` | Médico/profissional (cirurgião, anestesista). Aparece na agenda. |
+| `staff` | `/painel` | Atendimento/secretaria. |
+| `patient` | `/` (app mobile) | Paciente. |
+
+## 2. Stack (versões já instaladas — **não adicione dependências** sem necessidade real)
+
+- Node 22, pnpm 10 workspaces, TypeScript 5.9 (strict, ESM, `verbatimModuleSyntax` → use `import type`).
+- **API** (`apps/api`): Fastify 5, `fastify-type-provider-zod` 7 + Zod 4, Drizzle ORM (`drizzle-orm/postgres-js`
+  + `postgres`), PostgreSQL 16, pg-boss 12 (fila/cron em Postgres — sem Redis), Socket.IO 4, `web-push`
+  (VAPID), `@node-rs/argon2`, `jose` (JWT), `sharp` (ícones), `@googleapis/calendar` + `google-auth-library`,
+  `nodemailer`, `@fastify/{cookie,helmet,multipart,rate-limit,static,cors}`. Testes: Vitest 5 com Postgres real.
+- **Web** (`apps/web`): React 19, React Router 7 (modo *data/library*: `createBrowserRouter`), TanStack Query 5,
+  Tailwind CSS 4 (`@tailwindcss/vite`, configuração CSS-first com `@theme`), Vite 8, `vite-plugin-pwa`
+  (estratégia `injectManifest`), Workbox, `socket.io-client`, `lucide-react` (ícones do protótipo são Lucide),
+  `date-fns` (locale `ptBR`), Radix (dialog, tabs, switch, popover, dropdown-menu), `clsx`.
+- **Shared** (`packages/shared`): schemas Zod e tipos compartilhados (tema, catálogo de módulos, papéis e
+  permissões, DTOs). Exportado como TS fonte (`main: src/index.ts`), consumido por api e web.
+
+Se uma dependência nova for indispensável, adicione e registre o motivo em `docs/DECISIONS.md`.
+
+## 3. Estrutura de diretórios
+
+```
+apps/api/
+  drizzle.config.ts            # usa DRIZZLE_SCOPE (core|journey|chat|agenda) → schema/out
+  src/
+    server.ts                  # entrypoint: buildApp() + listen + jobs start
+    app.ts                     # buildApp(opts) — usado por server e testes
+    config/env.ts              # leitura/validação de env com zod
+    core/
+      db/ (client.ts, schema.ts, migrations/, migrate.ts)
+      http/ (errors.ts, guards.ts, csrf.ts, spa.ts)
+      tenancy/  auth/  platform/  users/  patients/  branding/  modules/
+      files/  notifications/  realtime/  jobs/  events/  services/  audit/  mail/  crypto/
+    modules/
+      index.ts                 # lista estática de ApiModuleDefinition (journey, chat, agenda)
+      journey/ (index.ts, schema.ts, migrations/, routes.ts, service.ts, *.test.ts, seed.ts)
+      chat/    (...)
+      agenda/  (...)
+    scripts/ (migrate.ts, seed.ts, create-platform-admin.ts, generate-vapid.ts)
+    test/ (helpers.ts, setup.ts)
+apps/web/
+  index.html                   # contém o marcador <!--tenant-head--> (injeção server-side)
+  src/
+    main.tsx, router.tsx, sw.ts (service worker), index.css
+    core/
+      api/ (client.ts, queryClient.ts)  auth/  tenant/ (bootstrap + ThemeProvider)  i18n/
+      modules/ (types.ts, registry.ts, Slot.tsx, hooks)  realtime/  pwa/ (install prompt, push)
+      ui/ (Button, Card, Badge, Input, Sheet, Dialog, Tabs, Avatar, EmptyState, Spinner, ...)
+      layouts/ (PatientLayout, StaffLayout, PlatformLayout, AuthLayout)
+    pages/ (auth/, patient/Home, staff/Dashboard, staff/Patients, staff/PatientDetail,
+            staff/settings/*, platform/*, NotFound)
+    modules/
+      index.ts                 # lista estática de WebModuleDefinition
+      journey/  chat/  agenda/
+packages/shared/src/ (index.ts, theme.ts, modules.ts, roles.ts, dto/*.ts)
+deploy/ (Dockerfile, docker-compose.yml, Caddyfile, .env.example, scripts/)
+docs/ (ARCHITECTURE.md, DECISIONS.md, WHITELABEL.md, MODULES.md, GOOGLE-CALENDAR.md, DEPLOY-HOSTINGER.md, prototype/)
+```
+
+## 4. Convenções da API
+
+### 4.1 Rotas
+| Prefixo | Auth | Conteúdo |
+|---|---|---|
+| `/api/health` | — | `{ ok: true }` |
+| `/api/public/*` | — | bootstrap do tenant (`GET /api/public/bootstrap`) |
+| `/api/auth/*` | — / sessão | login, logout, refresh, me, convite, recuperação de senha |
+| `/api/me/*` | sessão | perfil próprio, troca de senha |
+| `/api/patients/*`, `/api/staff/*` | equipe | CRUD de pacientes e equipe (core) |
+| `/api/admin/*` | `admin` | configurações da clínica (configs de módulos editáveis pela clínica) |
+| `/api/files/*`, `/api/notifications/*`, `/api/push/*` | sessão | core |
+| `/api/platform/*` | platform admin | tenants, domínios, aparência, módulos, ícones |
+| `/api/m/<moduleKey>/*` | sessão + módulo ligado | rotas do módulo (guard automático) |
+| `/api/m/<moduleKey>/public/*` | — | webhooks/callbacks do módulo (sem guard de sessão/tenant por Host) |
+| `/manifest.webmanifest`, `/icons/*`, `/favicon.ico` | — | PWA dinâmico **por tenant** |
+| `/*` (demais GET) | — | SPA: arquivos estáticos do build web + `index.html` com cabeçalho do tenant injetado |
+
+### 4.2 Erros
+Sempre `{"error":{"code":"SNAKE_UPPER","message":"texto pt-BR","details":...}}` com status HTTP adequado.
+Use `AppError(status, code, message, details?)` de `core/http/errors.ts`. Códigos comuns:
+`VALIDATION_ERROR`(400), `UNAUTHENTICATED`(401), `FORBIDDEN`(403), `MODULE_DISABLED`(403),
+`NOT_FOUND`(404), `CONFLICT`(409), `RATE_LIMITED`(429), `TENANT_NOT_FOUND`(404).
+
+### 4.3 Validação e tipos
+Toda rota declara `schema` com Zod (`body`, `querystring`, `params`, `response` quando prático) via
+`fastify-type-provider-zod`. DTOs reutilizados pelo front ficam em `packages/shared/src/dto/`.
+Datas trafegam como ISO-8601 (`string`) em UTC; o fuso do tenant (`tenants.timezone`, padrão
+`America/Sao_Paulo`) é usado para exibição e para cálculos “por dia”.
+
+### 4.4 Autenticação e sessão
+- Senha com argon2id. Política mínima: 8 caracteres.
+- Access token JWT (HS256, `jose`, 15 min) no cookie httpOnly `jr_at` (`Path=/`), refresh token opaco
+  (32 bytes aleatórios, guardado como hash SHA-256 em `sessions`, 30 dias, **rotativo**) no cookie httpOnly
+  `jr_rt` (`Path=/api/auth`). `SameSite=Lax`, `Secure` em produção. Payload do JWT:
+  `{ sub, tid (tenantId), role, sid (sessionId) }`. O JWT só vale no tenant de `tid` (verificar contra o tenant do Host).
+- Platform admin usa cookies separados `jr_pat` / `jr_prt` e `aud: "platform"`.
+- **CSRF**: toda requisição mutável (POST/PUT/PATCH/DELETE) em `/api/*` exige o header
+  `X-Requested-With: jornada` (exceto `/api/m/*/public/*`). O client web sempre envia.
+- Rate limit em login, convite e recuperação de senha (ex.: 10/min por IP+email).
+- Decorators: `request.tenant: { id, slug, name, timezone }`, `request.user: AuthUser`
+  (`{ id, tenantId, role, name, email, jobTitle }`), `request.platformAdmin`.
+- Guards (`core/http/guards.ts`): `app.authenticate`, `requireRole(...roles)`, `requirePermission(perm)`,
+  `requireStaff` (= qualquer papel ≠ patient), `requirePlatformAdmin`.
+- Onboarding do paciente: a equipe cadastra o paciente → `POST /api/patients/:id/invite` gera link
+  `https://<host>/convite/<token>` (token opaco, hash no banco, 7 dias) + link `wa.me` pronto para enviar
+  pelo WhatsApp da clínica + envio por e-mail se SMTP estiver configurado. Paciente define a senha e entra.
+  Mesmo fluxo para convidar equipe. Recuperação de senha por e-mail (quando SMTP configurado) ou por novo
+  convite gerado pela equipe.
+
+### 4.5 Papéis e permissões
+Definidos em `packages/shared/src/roles.ts`: `ROLES = ['admin','doctor','staff','patient']`,
+`PERMISSIONS` (strings `area.acao`) e `ROLE_PERMISSIONS` (mapa padrão). Módulos podem declarar
+permissões próprias (`journey.templates.manage`, `agenda.manage`, `chat.reply`, ...) — todas listadas
+no arquivo shared para o front poder esconder ações.
+
+### 4.6 Banco de dados
+- Drizzle ORM, schema em TS. **Toda tabela de tenant** tem `tenant_id uuid not null references tenants(id) on delete cascade`
+  + índice. **Todo acesso** filtra por `tenantId` (funções de serviço recebem `tenantId` como 1º argumento).
+  Teste de isolamento entre tenants é obrigatório em cada módulo.
+- PK `id uuid default gen_random_uuid()`. Timestamps `timestamptz` (`created_at`, `updated_at` default now()).
+  Colunas snake_case no banco, camelCase no TS.
+- Tabelas de módulo usam prefixo: `journey_*`, `chat_*`, `agenda_*`.
+- **Migrações por escopo** (cada módulo é dono das suas):
+  - Core: schema `src/core/db/schema.ts`, migrações `src/core/db/migrations/`.
+  - Módulo X: schema `src/modules/X/schema.ts`, migrações `src/modules/X/migrations/`.
+  - Gerar: `DRIZZLE_SCOPE=X pnpm --filter @jornada/api db:generate` (o `drizzle.config.ts` lê o escopo).
+  - Aplicar: `pnpm db:migrate` roda `core` e depois cada módulo (ordem de `dependsOn`), usando o migrator do
+    drizzle com tabela de controle própria por escopo (`migrationsTable: '__migrations_<scope>'`).
+  - Todas as tabelas de todos os módulos existem em todas as instalações; ligar/desligar é flag por tenant.
+  - Nunca edite uma migração já commitada; gere uma nova.
+
+### 4.7 Testes (API)
+- Vitest com Postgres real. `DATABASE_URL_TEST` (padrão `postgres://jornada:jornada@localhost:5432/jornada_test`).
+  Agentes trabalhando em paralelo usam bancos próprios (`jornada_test_<nome>`), criados com `createdb`.
+- `src/test/helpers.ts` expõe `buildTestApp()` → `{ app, db, jobs, push, mail, factory, login(user) }` onde
+  `factory` cria tenant/usuários/pacientes e `login()` devolve headers (cookie + `X-Requested-With`).
+  Migrações aplicadas uma vez por execução; tabelas truncadas entre testes. `fileParallelism: false`.
+- Em testes: `jobs` é uma implementação em memória (`send` registra; `drain()` executa handlers),
+  `push` e `mail` são fakes que registram envios. Integrações externas (Google) sempre atrás de interface com fake.
+
+## 5. Núcleo (core) — modelo de dados
+
+| Tabela | Campos principais |
+|---|---|
+| `tenants` | id, slug (único), name, status (`active`/`suspended`), timezone, theme (jsonb — `ThemeConfig`), created_at, updated_at |
+| `tenant_domains` | id, tenant_id, domain (único, minúsculo, sem porta), is_primary |
+| `tenant_modules` | tenant_id, module_key, enabled, settings (jsonb), updated_at — PK (tenant_id, module_key) |
+| `tenant_assets` | tenant_id, kind (`logo`,`logo_dark`,`icon_source`,`icon_192`,`icon_512`,`icon_maskable_512`,`apple_touch_180`,`favicon_32`), file_id |
+| `users` | id, tenant_id, role, name, email (único por tenant, minúsculo), password_hash (null até aceitar convite), phone, job_title (ex.: “Atendimento”, “Anestesista”), avatar_file_id, is_professional (aparece na agenda), color, status (`invited`/`active`/`disabled`), last_login_at |
+| `patient_profiles` | user_id (PK), tenant_id, birth_date, cpf (opcional), notes, consent_at (aceite LGPD) |
+| `sessions` | id, tenant_id (null p/ platform), user_id / platform_admin_id, refresh_hash, user_agent, ip, expires_at, revoked_at |
+| `user_tokens` | id, tenant_id, user_id, kind (`invite`/`password_reset`), token_hash, expires_at, used_at |
+| `files` | id, tenant_id, uploaded_by (user), patient_id (titular, nullable), purpose (string, ex. `journey.exam`), storage_key, original_name, mime, size, created_at |
+| `push_subscriptions` | id, tenant_id, user_id, endpoint (único), p256dh, auth, user_agent, created_at |
+| `notifications` | id, tenant_id, user_id, type, title, body, url, data (jsonb), read_at, created_at |
+| `audit_logs` | id, tenant_id, actor_type, actor_id, action, entity, entity_id, metadata (jsonb), ip, created_at |
+| `platform_admins` | id, email (único), name, password_hash, created_at |
+
+Regras de acesso a arquivos: equipe do tenant lê qualquer arquivo do tenant; paciente lê arquivos que
+enviou ou cujo `patient_id` é ele. Download sempre via `GET /api/files/:id` autenticado (nunca URL pública),
+com `Content-Disposition` e `Cache-Control: private`. Armazenamento local em `STORAGE_DIR/<tenantId>/...`
+atrás da interface `FileStorage` (permite trocar por S3 depois). Uploads via `@fastify/multipart`,
+limite `UPLOAD_MAX_MB` (padrão 15), mimes permitidos: imagens, PDF.
+
+Auditoria (LGPD): registrar em `audit_logs` login, visualização de ficha de paciente, download de arquivo,
+alterações de equipe/aparência/módulos e ações sensíveis dos módulos. Logs do pino com `redact` para
+senha, tokens, cookies.
+
+## 6. Sistema de módulos
+
+### 6.1 Catálogo compartilhado (`packages/shared/src/modules.ts`)
+```ts
+export const MODULE_KEYS = ['journey', 'chat', 'agenda'] as const;
+export type ModuleKey = (typeof MODULE_KEYS)[number];
+export const MODULE_CATALOG: Record<ModuleKey, { name: string; description: string; dependsOn: ModuleKey[] }>;
+```
+Para adicionar um módulo novo: chave no catálogo + pasta em `apps/api/src/modules/<key>` + pasta em
+`apps/web/src/modules/<key>` + registro nas duas listas `modules/index.ts`. Documentar em `docs/MODULES.md`.
+
+### 6.2 Contrato da API (`apps/api/src/core/modules/types.ts`)
+```ts
+export interface ApiModuleDefinition<S extends z.ZodTypeAny = z.ZodTypeAny> {
+  key: ModuleKey;
+  dependsOn?: ModuleKey[];
+  settingsSchema: S;                       // configurações por tenant (z.object com defaults)
+  publicSettings?: (s: z.infer<S>) => Record<string, unknown>; // o que vai no bootstrap público
+  clinicEditableSettings?: (keyof z.infer<S>)[]; // campos que o admin da clínica pode editar
+  routes?: (app: FastifyInstance, ctx: ModuleContext) => Promise<void>;       // montado em /api/m/<key>, guard automático
+  publicRoutes?: (app: FastifyInstance, ctx: ModuleContext) => Promise<void>; // montado em /api/m/<key>/public
+  onReady?: (ctx: ModuleContext) => Promise<void>;  // registrar jobs, listeners de eventos, handlers socket, serviços
+  seedDemo?: (ctx: ModuleContext, tenant: { id: string; slug: string }) => Promise<void>;
+}
+export interface ModuleContext {
+  db: Db; env: Env; logger: FastifyBaseLogger;
+  modules: { isEnabled(tenantId: string, key: ModuleKey): Promise<boolean>;
+             getSettings<T>(tenantId: string, key: ModuleKey): Promise<T>;
+             enabledTenants(key: ModuleKey): Promise<string[]> };
+  events: EventBus;          // tipado, ver 6.4
+  services: ServiceRegistry; // ver 6.5
+  jobs: Jobs;                // register(name, handler), send(name, data, opts?), schedule(name, cron, data?)
+  realtime: Realtime;        // toUser(tenantId, userId, event, payload), toStaff(tenantId, event, payload), toRoom(room, ...), onConnection(handler)
+  notify: Notifier;          // notify({ tenantId, userIds? | roles?, type, title, body, url?, data? }) → in-app + push + socket
+  files: FilesService;       // save(...), get(...), assertCanRead(user, fileId)
+  audit: Audit;              // log({...})
+  mail: Mailer;              // send({...}) — no-op/log se SMTP ausente
+}
+```
+O core: (a) monta `routes` sob `/api/m/<key>` com `preHandler` que exige sessão e verifica
+`tenant_modules.enabled` (cache em memória com invalidação quando o platform admin altera);
+(b) jobs/listeners de um módulo **devem checar** `ctx.modules.isEnabled(tenantId, key)` antes de agir;
+(c) settings são validados com `settingsSchema` ao salvar e ao ler (`parse` com defaults);
+(d) ao habilitar um módulo, `dependsOn` precisa estar habilitado (senão 409).
+
+### 6.3 Contrato do Web (`apps/web/src/core/modules/types.ts`)
+```ts
+export interface NavItem { id: string; to: string; label: string; icon: LucideIcon; order: number;
+  useBadge?: () => number | undefined; permission?: Permission }
+export interface WebModuleDefinition {
+  key: ModuleKey;
+  patient?: {
+    routes?: RouteObject[];          // filhas do PatientLayout (raiz "/"), ex. path "orientacoes"
+    tabs?: NavItem[];                // barra inferior (Início é do core, order 0)
+    homeSections?: { id: string; order: number; Component: ComponentType }[]; // blocos da Home do paciente
+  };
+  staff?: {
+    routes?: RouteObject[];          // filhas do StaffLayout ("/painel"), ex. path "agenda"
+    nav?: NavItem[];                 // menu lateral (Painel=0 e Pacientes=90 são do core)
+    dashboardStats?: { id: string; order: number; Component: ComponentType }[];   // cards KPI do Painel
+    dashboardPanels?: { id: string; order: number; area: 'main' | 'side'; Component: ComponentType }[];
+    patientTabs?: { id: string; label: string; order: number; Component: ComponentType<{ patientId: string }> }[];
+    settings?: { id: string; label: string; order: number; path: string; Component: ComponentType }[]; // /painel/configuracoes/<path>
+  };
+  platform?: { settingsPanel?: ComponentType<{ tenantId: string; settings: unknown; onChange(v: unknown): void }> };
+  slots?: Partial<Record<SlotName, ComponentType<any>>>;
+  i18n?: Record<string, string>;     // chaves "journey.*" etc. (pt-BR padrão)
+}
+```
+`SlotName` (core) inclui: `'patient.summary'` (bloco de resumo clínico — fornecido por journey; usado no chat
+e na agenda), `'patient.actions'` (botões de ação — chat fornece “Abrir conversa”, agenda “Ver na agenda”/
+“Novo agendamento”), `'patient.header.badges'`. `<Slot name="patient.actions" props={{ patientId }} />`
+renderiza as contribuições dos módulos **habilitados** na ordem do registro; nada se nenhum.
+Hooks do core: `useTenant()`, `useTheme()`, `useAuth()`, `useModuleEnabled(key)`, `useModuleSettings(key)`,
+`useT()`, `useSocketEvent(event, handler)`, `api.get/post/put/patch/del` (client fetch que trata erros e CSRF).
+
+### 6.4 Eventos de domínio (`apps/api/src/core/events`)
+EventBus em processo, tipado via *declaration merging*:
+```ts
+export interface DomainEvents { 'patient.created': { tenantId: string; patientId: string }; /* ... */ }
+// módulo: declare module '../../core/events/types.js' { interface DomainEvents { 'agenda.appointment.changed': {...} } }
+```
+`events.emit(name, payload)` (assíncrono, erros de listeners são logados e não derrubam o emissor).
+
+### 6.5 Serviços entre módulos
+`ctx.services.provide('chat', chatService)` no `onReady`; consumidor faz `ctx.services.get('chat')`
+(tipado por *declaration merging* em `interface ModuleServices`) e **deve** checar se o módulo está ligado no
+tenant. Ex.: agenda usa `chat.postMessage()` para lembretes; chat usa `journey.getPatientSummary()`.
+
+### 6.6 Bootstrap público
+`GET /api/public/bootstrap` (tenant pelo Host) →
+`{ tenant: { id, slug, name, timezone }, theme: ThemeConfig, assets: { logoUrl, logoDarkUrl, iconUrl },
+   modules: { key: ModuleKey; settings: Record<string, unknown> }[], push: { publicKey: string | null } }`.
+Só módulos habilitados aparecem. O front monta menus/rotas/slots a partir disso.
+
+## 7. White label
+
+### 7.1 `ThemeConfig` (`packages/shared/src/theme.ts`, Zod com defaults = visual do protótipo)
+```ts
+{
+  brand: { name, shortName, wordmark: { text, letterSpacing, weight, uppercase } },
+  colors: { bg, surface, surfaceMuted, border, text, textMuted, primary, primaryFg, accent, accentSoft, accentFg,
+            success, successSoft, warning, warningSoft, danger, dangerSoft, info, infoSoft,
+            sidebarBg, sidebarFg, sidebarMuted, sidebarActive,
+            eventSurgery, eventSurgeryFg, eventConsult, eventConsultBorder, eventReturn, eventReturnBorder },
+  typography: { fontSans, fontHeading, googleFontsUrl | null, baseSize },
+  shape: { radiusCard, radiusControl, radiusInput },           // px; botões “pílula” = 999
+  pwa: { appName, shortName, themeColor, backgroundColor },
+  copy: Record<string, string>,                                  // sobrescreve qualquer chave de i18n
+}
+```
+Valores do protótipo: bg `#F3F3F1`, surface `#FFFFFF`, surfaceMuted `#ECECE9`, border `#E4E4E0`,
+text `#1F2321`, textMuted `#6C706E`, primary `#2B302E`, accent `#C0592E`, accentSoft `#FBE9E0`,
+success `#2F6B48`, successSoft `#E6EEE8`, info `#45507A`, infoSoft `#E2E7F2`, fonte Montserrat,
+radiusCard 22, radiusControl 999, wordmark “FADEL CLINIC” com `letterSpacing: 0.32em`.
+
+### 7.2 Aplicação
+- CSS: variáveis `--jr-*` no `:root`; Tailwind 4 `@theme inline { --color-bg: var(--jr-bg); ... }` → classes
+  `bg-bg`, `bg-surface`, `text-text-muted`, `bg-primary`, `text-accent`, `rounded-card`, `font-sans` etc.
+  **Proibido** usar cores literais do Tailwind (`bg-gray-100`, `#fff`) em componentes — sempre tokens.
+- Sem “flash” de marca: em produção a API serve o `index.html` substituindo `<!--tenant-head-->` por
+  `<title>`, `<meta name="theme-color">`, `<meta name="apple-mobile-web-app-title">`, `<link rel="manifest">`,
+  `<link rel="apple-touch-icon">`, favicon, `<link>` do Google Fonts e `<style>:root{--jr-...}</style>` e
+  `window.__BOOTSTRAP__` (mesmo payload do bootstrap). No dev (Vite), o `ThemeProvider` aplica após o fetch.
+- Textos: `t('chave', vars)` com dicionário pt-BR do core + `i18n` dos módulos + `theme.copy` do tenant.
+- Editor de aparência em `/plataforma/clinicas/:id/aparencia` com **pré-visualização ao vivo** (mock das
+  telas do paciente e do painel), upload de logo e de ícone do app (gera 192/512/maskable/apple-touch/favicon
+  via sharp; sem upload, gera ícone com as iniciais e a cor primária).
+
+## 8. PWA (Android + iOS)
+- `GET /manifest.webmanifest` por tenant: `name`, `short_name`, `start_url: "/"`, `scope: "/"`, `display: "standalone"`,
+  `theme_color`, `background_color`, `lang: "pt-BR"`, ícones 192/512/maskable. `id` estável por tenant.
+- iOS: `apple-touch-icon` 180px, `apple-mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style`,
+  `viewport-fit=cover` + `env(safe-area-inset-*)` na barra inferior e cabeçalhos.
+- Service worker (`src/sw.ts`, injectManifest): precache do app shell (sem `index.html`, que é dinâmico),
+  navegação `NetworkFirst` com fallback de cache, **nunca** cachear `/api/*` (dados de saúde), handlers de
+  `push` e `notificationclick` (abre/foca a URL). No logout: mensagem ao SW para limpar caches.
+- Instalação: banner “Instalar app” (Android via `beforeinstallprompt`; iOS Safari com instrução
+  “Compartilhar → Adicionar à Tela de Início”, só fora do modo standalone, dispensável).
+- Push: `web-push` com VAPID (`VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT`). No iOS (16.4+) só
+  funciona com o app instalado e pedido de permissão por gesto do usuário — botão “Ativar notificações”.
+
+## 9. Tempo real
+Socket.IO no mesmo servidor (`/socket.io`). Handshake autenticado pelo cookie `jr_at` (e tenant pelo Host).
+Salas: `t:<tenantId>:u:<userId>` e `t:<tenantId>:staff`. Eventos do core: `notification:new`.
+Módulos registram handlers via `ctx.realtime.onConnection((socket, user) => ...)`.
+
+## 10. Jobs
+pg-boss sobre o mesmo Postgres. Nome de fila prefixado pelo módulo (`agenda.google.pull`).
+`ctx.jobs.register(name, handler, { teamSize? })`, `send(name, data, { startAfter?, singletonKey? })`,
+`schedule(name, cron, data?)`. Em testes, implementação em memória.
+
+## 11. Variáveis de ambiente (`apps/api/src/config/env.ts`, exemplo em `deploy/.env.example`)
+`NODE_ENV`, `PORT` (3000), `HOST` (0.0.0.0), `DATABASE_URL`, `DATABASE_URL_TEST`, `JWT_SECRET` (≥32 chars),
+`APP_ENCRYPTION_KEY` (32 bytes base64 — criptografa tokens OAuth), `COOKIE_SECURE` (true em prod),
+`DEFAULT_TENANT_SLUG` (fallback quando o Host não casa — dev/localhost), `PLATFORM_HOST` (host do painel da
+plataforma e dos callbacks OAuth, opcional), `PUBLIC_BASE_URL_TEMPLATE` (opcional), `STORAGE_DIR` (./storage),
+`UPLOAD_MAX_MB` (15), `WEB_DIST_DIR` (../web/dist), `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`,
+`SMTP_URL`, `MAIL_FROM`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URL`,
+`TLS_ASK_TOKEN` (protege o endpoint de verificação do on-demand TLS), `LOG_LEVEL`.
+
+## 12. Seed de demonstração (`pnpm db:seed`)
+- Tenant `fadel` (“Fadel Clinic”, tema do protótipo, domínios `localhost` e `fadel.localhost`), todos os
+  módulos ligados. Usuários (senha `demo1234`): `admin@fadel.demo` (admin), `ana@fadel.demo` (staff, “Atendimento”),
+  `samir@fadel.demo` e `samuel@fadel.demo` (doctor, profissionais), pacientes `mariana@fadel.demo`,
+  `juliana@…`, `carla@…`, `beatriz@…`, `fernanda@…`, `paula@…`, `livia@…`.
+- Tenant `aurora` (“Clínica Aurora”, outro tema — azul-marinho + dourado, fonte serifada nos títulos,
+  domínio `aurora.localhost`), só `journey` e `agenda` ligados — demonstra white label e modularidade.
+- Platform admin `admin@plataforma.demo` / `demo1234`.
+- Cada módulo contribui com `seedDemo` reproduzindo os dados do protótipo.
+
+## 13. Interface (baseada no protótipo `docs/prototype/`)
+- **Paciente (mobile-first, max-w ~480px centralizado no desktop)**: cabeçalho com wordmark + sino de
+  notificações (ponto de não lidas); barra inferior fixa com Início + abas dos módulos (Orientações, Mensagens,
+  Agenda), ícone + rótulo, ativo em negrito, badge numérico (accent). Cards brancos com raio grande, botões pílula
+  (primário escuro preenchido, secundário contornado). Títulos grandes (“Sua cirurgia está **chegando.**”),
+  rótulos de seção em caixa alta com letter-spacing.
+- **Equipe (desktop-first, responsivo)**: sidebar escura com wordmark, itens com ícone e badge; conteúdo com
+  data por extenso + saudação (“Bom dia, Ana”), busca de paciente e botão primário (“+ Novo agendamento”),
+  cards KPI, tabelas limpas com badges de fase, painéis laterais de detalhe.
+- Acessibilidade: contraste AA, foco visível, `aria-label` em botões de ícone, alvos de toque ≥ 44px.
+- Estados vazios, de carregamento (skeleton) e de erro em toda tela.
