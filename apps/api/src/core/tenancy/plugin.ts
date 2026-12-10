@@ -7,10 +7,27 @@ import type { TenantContext } from './types.js';
 const NO_TENANT_RE = [/^\/api\/health(?:[/?]|$)/, /^\/api\/m\/[^/]+\/public(?:[/?]|$)/, /^\/internal(?:[/?]|$)/];
 /** API paths resolved when possible but not required to have a tenant. */
 const OPTIONAL_TENANT_API_RE = [/^\/api\/platform(?:[/?]|$)/];
+/** API paths that also answer on PLATFORM_HOST when it is not a clinic domain. */
+const PLATFORM_HOST_API_RE = [/^\/api\/public\/bootstrap$/];
 
+/**
+ * Path of a request URL (query string removed), percent-decoded the same way the router
+ * (find-my-way) decodes it before matching — so `/%61pi/auth/logout` is seen as `/api/auth/logout`
+ * by the CSRF, tenancy and SPA checks. An encoded slash (`%2F`) stays encoded, exactly as in routing
+ * (it never separates segments). Malformed escapes leave the path untouched.
+ */
 export function pathOf(url: string): string {
   const q = url.indexOf('?');
-  return q === -1 ? url : url.slice(0, q);
+  const raw = q === -1 ? url : url.slice(0, q);
+  if (!raw.includes('%')) return raw;
+  try {
+    return raw
+      .split('/')
+      .map((segment) => decodeURIComponent(segment).replace(/\//g, '%2F'))
+      .join('/');
+  } catch {
+    return raw;
+  }
 }
 
 export function isTenantRequiredPath(path: string): boolean {
@@ -52,6 +69,9 @@ export function registerTenancy(app: FastifyInstance): void {
       return;
     }
     if (isTenantRequiredPath(path)) {
+      if (!resolved && platformHost && normalizeHost(request.host) === platformHost && PLATFORM_HOST_API_RE.some((re) => re.test(path))) {
+        return;
+      }
       throw resolved ? Errors.tenantSuspended() : Errors.tenantNotFound();
     }
   });

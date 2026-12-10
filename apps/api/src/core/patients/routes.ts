@@ -14,7 +14,7 @@ import { patientProfiles, users } from '../db/schema.js';
 import { AppError, Errors } from '../http/errors.js';
 import { requirePermission } from '../http/guards.js';
 import type { ZodFastifyInstance } from '../modules/types.js';
-import { assertEmailAvailable, inviteUser, requestBaseUrl } from '../users/service.js';
+import { assertEmailAvailable, inviteUser, tenantLinkBaseUrl } from '../users/service.js';
 import { getPatient, listPatients, patientToDto } from './service.js';
 
 const read = requirePermission('patients.read');
@@ -137,7 +137,7 @@ export async function patientRoutes(app: ZodFastifyInstance): Promise<void> {
     { onRequest: invite, schema: { params: IdParamsSchema, response: { 200: InviteResponseSchema } } },
     async (request) => {
       const record = await load(request.tenant.id, request.params.id);
-      const result = await inviteUser(core, { user: record.user, baseUrl: requestBaseUrl(request), createdBy: request.user.id });
+      const result = await inviteUser(core, { user: record.user, baseUrl: await tenantLinkBaseUrl(core, request), createdBy: request.user.id });
       await core.audit.log({
         ...auditActor(request),
         action: 'patient.invite',

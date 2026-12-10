@@ -16,13 +16,13 @@ import { auditActor } from '../audit/index.js';
 import { patientProfiles, users } from '../db/schema.js';
 import { AppError, Errors } from '../http/errors.js';
 import { requireAuth } from '../http/guards.js';
-import { renderEmailHtml } from '../mail/index.js';
+import { passwordResetEmail, resolveEmailLogoUrl } from '../mail/templates.js';
 import type { ZodFastifyInstance } from '../modules/types.js';
-import { loadTenantTheme, themeCopy } from '../tenancy/theme.js';
-import { findTenantUserByEmail, requestBaseUrl } from '../users/service.js';
+import { loadTenantTheme } from '../tenancy/theme.js';
+import { findTenantUserByEmail, tenantLinkBaseUrl } from '../users/service.js';
 import { ACCESS_COOKIE, REFRESH_COOKIE, clearAuthCookies, setAuthCookies } from './cookies.js';
 import { hashPassword, verifyAgainstDummy, verifyPassword } from './passwords.js';
-import { buildMeResponse } from './service.js';
+import { PASSWORD_RESET_TTL_MS, buildMeResponse } from './service.js';
 
 const TokenParams = z.object({ token: z.string().min(10).max(200) });
 
@@ -204,20 +204,13 @@ export async function authRoutes(app: ZodFastifyInstance): Promise<void> {
       const user = await findTenantUserByEmail(core, tenant.id, request.body.email);
       if (user && user.status === 'active' && user.passwordHash && core.mail.enabled) {
         const { token } = await core.auth.createUserToken({ tenantId: tenant.id, userId: user.id, kind: 'password_reset' });
-        const link = `${requestBaseUrl(request)}/redefinir-senha/${token}`;
-        const theme = await loadTenantTheme(core.db, tenant.id);
-        const vars = { firstName: user.name.split(/\s+/)[0] ?? user.name, name: user.name, clinic: theme.brand.name, link };
-        const subject = themeCopy(theme, 'reset.email.subject', 'Redefinição de senha — {clinic}', vars);
-        const intro = 'Recebemos um pedido para redefinir a sua senha. Clique no botão abaixo para criar uma nova senha.';
-        const footer = 'O link é válido por 1 hora. Se você não pediu a redefinição, ignore este e-mail — sua senha continua a mesma.';
+        const baseUrl = await tenantLinkBaseUrl(core, request);
+        const link = `${baseUrl}/redefinir-senha/${token}`;
         try {
-          await core.mail.send({
-            to: user.email,
-            subject,
-            fromName: theme.brand.name,
-            text: `Olá, ${vars.firstName}!\n\n${intro}\n\n${link}\n\n${footer}`,
-            html: renderEmailHtml({ title: `Olá, ${vars.firstName}!`, paragraphs: [intro], action: { label: 'Redefinir senha', url: link }, footer }),
-          });
+          const theme = await loadTenantTheme(core.db, tenant.id);
+          const logoUrl = await resolveEmailLogoUrl(core.branding, tenant.id, baseUrl);
+          const mail = passwordResetEmail({ theme, logoUrl }, { name: user.name, link, validMinutes: Math.round(PASSWORD_RESET_TTL_MS / 60_000) });
+          await core.mail.send({ to: user.email, subject: mail.subject, fromName: mail.fromName, text: mail.text, html: mail.html });
           await core.audit.log({ tenantId: tenant.id, actorType: 'anonymous', action: 'auth.password_reset_requested', entity: 'user', entityId: user.id, ip: request.ip });
         } catch (err) {
           request.log.error({ err }, 'failed to send password reset e-mail');

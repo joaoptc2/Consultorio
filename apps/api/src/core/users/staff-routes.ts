@@ -14,7 +14,7 @@ import { type UserRow, users } from '../db/schema.js';
 import { AppError, Errors } from '../http/errors.js';
 import { requirePermission, requireStaff } from '../http/guards.js';
 import type { ZodFastifyInstance } from '../modules/types.js';
-import { assertEmailAvailable, inviteUser, requestBaseUrl, staffToDto } from './service.js';
+import { assertEmailAvailable, inviteUser, staffToDto, tenantLinkBaseUrl } from './service.js';
 
 const staffWrite = requirePermission('staff.write');
 
@@ -142,7 +142,7 @@ export async function staffRoutes(app: ZodFastifyInstance): Promise<void> {
     { onRequest: staffWrite, schema: { params: IdParamsSchema, response: { 200: InviteResponseSchema } } },
     async (request) => {
       const row = await loadStaff(request.tenant.id, request.params.id);
-      const result = await inviteUser(core, { user: row, baseUrl: requestBaseUrl(request), createdBy: request.user.id });
+      const result = await inviteUser(core, { user: row, baseUrl: await tenantLinkBaseUrl(core, request), createdBy: request.user.id });
       await core.audit.log({ ...auditActor(request), action: 'staff.invite', entity: 'user', entityId: row.id, metadata: { emailed: result.emailed } });
       return result;
     },

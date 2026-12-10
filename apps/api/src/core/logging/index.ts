@@ -1,5 +1,6 @@
 import type { FastifyBaseLogger, FastifyServerOptions } from 'fastify';
 import type { Env } from '../../config/env.js';
+import { pathOf } from '../tenancy/plugin.js';
 
 /** Paths removed from every log line (pino `redact`). */
 export const REDACT_PATHS = [
@@ -28,7 +29,10 @@ export const REDACT_PATHS = [
 /** Masks opaque tokens that travel in URL paths (invites, password reset) before logging. */
 export function redactUrl(url: string | undefined): string | undefined {
   if (!url) return url;
-  return url
+  // Decode the path first (as the router does) so `/%63onvite/<token>` is masked too.
+  const q = url.indexOf('?');
+  const normalized = pathOf(url) + (q === -1 ? '' : url.slice(q));
+  return normalized
     .replace(/(\/(?:invite|convite|reset-password|redefinir-senha)\/)[^/?#]+/g, '$1[REDACTED]')
     .replace(/([?&](?:token|code|state)=)[^&#]+/g, '$1[REDACTED]');
 }

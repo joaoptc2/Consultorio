@@ -120,6 +120,19 @@ export class TenantModuleService implements ModuleAccess {
    * disabling requires no enabled dependents (409 MODULE_DEPENDENCY otherwise).
    */
   async setEnabled(tenantId: string, key: ModuleKey, enabled: boolean): Promise<void> {
+    await this.assertCanSetEnabled(tenantId, key, enabled);
+    await this.db
+      .insert(tenantModules)
+      .values({ tenantId, moduleKey: key, enabled, settings: {} })
+      .onConflictDoUpdate({ target: [tenantModules.tenantId, tenantModules.moduleKey], set: { enabled, updatedAt: new Date() } });
+    this.invalidate(tenantId);
+  }
+
+  /**
+   * Throws what `setEnabled` would throw (404 not installed, 409 MODULE_DEPENDENCY) without
+   * writing — lets callers validate a combined change (flag + settings) before persisting.
+   */
+  async assertCanSetEnabled(tenantId: string, key: ModuleKey, enabled: boolean): Promise<void> {
     if (!this.registry.has(key)) throw Errors.notFound('Módulo não instalado.');
     this.invalidate(tenantId);
     const rows = await this.load(tenantId);
@@ -144,23 +157,23 @@ export class TenantModuleService implements ModuleAccess {
         );
       }
     }
-    await this.db
-      .insert(tenantModules)
-      .values({ tenantId, moduleKey: key, enabled, settings: {} })
-      .onConflictDoUpdate({ target: [tenantModules.tenantId, tenantModules.moduleKey], set: { enabled, updatedAt: new Date() } });
-    this.invalidate(tenantId);
   }
 
-  /**
-   * Merges `patch` into the stored settings and validates with the module schema (400 on invalid).
-   * With `clinicOnly`, only `clinicEditableSettings` keys may be changed (403 otherwise).
-   * Returns the parsed settings.
-   */
-  async updateSettings(
+  /** Validates a settings patch exactly like `updateSettings` without writing (returns the parsed result). */
+  async previewSettings(
     tenantId: string,
     key: ModuleKey,
     patch: Record<string, unknown>,
     opts: { clinicOnly?: boolean; replace?: boolean } = {},
+  ): Promise<Record<string, unknown>> {
+    return this.mergeAndValidate(tenantId, key, patch, opts);
+  }
+
+  private async mergeAndValidate(
+    tenantId: string,
+    key: ModuleKey,
+    patch: Record<string, unknown>,
+    opts: { clinicOnly?: boolean; replace?: boolean },
   ): Promise<Record<string, unknown>> {
     const def = this.registry.get(key);
     if (!def) throw Errors.notFound('Módulo não instalado.');
@@ -171,7 +184,6 @@ export class TenantModuleService implements ModuleAccess {
         throw new AppError(403, 'FORBIDDEN', 'Algumas configurações só podem ser alteradas pela plataforma.', { fields: forbidden });
       }
     }
-    this.invalidate(tenantId);
     const [current] = await this.db
       .select({ settings: tenantModules.settings })
       .from(tenantModules)
@@ -185,7 +197,22 @@ export class TenantModuleService implements ModuleAccess {
         parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
       );
     }
-    const value = parsed.data as Record<string, unknown>;
+    return parsed.data as Record<string, unknown>;
+  }
+
+  /**
+   * Merges `patch` into the stored settings and validates with the module schema (400 on invalid).
+   * With `clinicOnly`, only `clinicEditableSettings` keys may be changed (403 otherwise).
+   * Returns the parsed settings.
+   */
+  async updateSettings(
+    tenantId: string,
+    key: ModuleKey,
+    patch: Record<string, unknown>,
+    opts: { clinicOnly?: boolean; replace?: boolean } = {},
+  ): Promise<Record<string, unknown>> {
+    this.invalidate(tenantId);
+    const value = await this.mergeAndValidate(tenantId, key, patch, opts);
     await this.db
       .insert(tenantModules)
       .values({ tenantId, moduleKey: key, enabled: false, settings: value })

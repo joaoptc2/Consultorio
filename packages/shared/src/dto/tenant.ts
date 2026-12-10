@@ -80,6 +80,27 @@ export const TenantModuleDtoSchema = z.object({
 });
 export type TenantModuleDto = z.infer<typeof TenantModuleDtoSchema>;
 
+/** Uploaded/generated brand asset of a tenant (platform admin view). */
+export const TenantAssetDtoSchema = z.object({
+  kind: TenantAssetKindSchema,
+  /** Preview URL for the platform admin (`/api/platform/tenants/:id/assets/:kind?v=...`). */
+  url: z.string(),
+  mime: z.string(),
+  size: z.number().int(),
+  updatedAt: IsoDateTime,
+});
+export type TenantAssetDto = z.infer<typeof TenantAssetDtoSchema>;
+
+/** Clinic administrator (role `admin`) as seen by the platform admin. */
+export const ClinicAdminDtoSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  email: z.string(),
+  status: z.enum(['invited', 'active', 'disabled']),
+  lastLoginAt: IsoDateTime.nullable(),
+});
+export type ClinicAdminDto = z.infer<typeof ClinicAdminDtoSchema>;
+
 /** Platform admin: tenant list row. */
 export const TenantSummaryDtoSchema = z.object({
   id: z.uuid(),
@@ -88,7 +109,10 @@ export const TenantSummaryDtoSchema = z.object({
   status: TenantStatusSchema,
   timezone: z.string(),
   primaryDomain: z.string().nullable(),
+  domains: z.array(TenantDomainDtoSchema),
   enabledModules: z.array(ModuleKeySchema),
+  /** Users that are not disabled. */
+  counts: z.object({ patients: z.number().int(), staff: z.number().int() }),
   createdAt: IsoDateTime,
 });
 export type TenantSummaryDto = z.infer<typeof TenantSummaryDtoSchema>;
@@ -96,18 +120,40 @@ export type TenantSummaryDto = z.infer<typeof TenantSummaryDtoSchema>;
 /** Platform admin: tenant detail. */
 export const TenantDetailDtoSchema = TenantSummaryDtoSchema.extend({
   theme: ThemeConfigSchema,
-  domains: z.array(TenantDomainDtoSchema),
   modules: z.array(TenantModuleDtoSchema),
+  assets: z.array(TenantAssetDtoSchema),
+  clinicAdmins: z.array(ClinicAdminDtoSchema),
   updatedAt: IsoDateTime,
 });
 export type TenantDetailDto = z.infer<typeof TenantDetailDtoSchema>;
 
+/** First clinic administrator created together with the tenant (receives an invite link). */
+export const ClinicAdminInputSchema = z.object({
+  name: z.string().trim().min(2, 'Informe o nome').max(120),
+  email: z.string().trim().toLowerCase().pipe(z.email('E-mail inválido').max(254)),
+  phone: z
+    .string()
+    .trim()
+    .max(30)
+    .regex(/^[+\d\s().-]*$/, 'Telefone inválido')
+    .nullable()
+    .optional(),
+});
+export type ClinicAdminInput = z.input<typeof ClinicAdminInputSchema>;
+
+/**
+ * `POST /api/platform/tenants`. `primaryDomain` (when given) becomes the primary domain and
+ * `domains` are extra domains; without `primaryDomain` the first of `domains` is the primary.
+ * `modules` must include their dependencies. `admin` creates the first clinic admin (invited).
+ */
 export const CreateTenantBodySchema = z.object({
   slug: TenantSlugSchema,
   name: z.string().trim().min(2).max(120),
   timezone: TimezoneSchema.default(DEFAULT_TIMEZONE),
+  primaryDomain: DomainSchema.optional(),
   domains: z.array(DomainSchema).max(20).default([]),
   modules: z.array(ModuleKeySchema).default([]),
+  admin: ClinicAdminInputSchema.optional(),
 });
 export type CreateTenantBody = z.input<typeof CreateTenantBodySchema>;
 

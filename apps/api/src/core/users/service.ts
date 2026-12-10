@@ -2,10 +2,12 @@ import { and, eq } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
 import { type InviteResponse, type StaffDto, type StaffRole, isStaffRole } from '@jornada/shared';
 import type { CoreContext } from '../context.js';
-import { avatarUrl } from '../auth/service.js';
-import { type UserRow, users } from '../db/schema.js';
+import { INVITE_TTL_MS, avatarUrl } from '../auth/service.js';
+import { type UserRow, tenantDomains, users } from '../db/schema.js';
 import { AppError, Errors } from '../http/errors.js';
-import { renderEmailHtml } from '../mail/index.js';
+import { inviteEmail, resolveEmailLogoUrl } from '../mail/templates.js';
+import { tenantPublicBaseUrl } from '../platform/tenants.js';
+import { normalizeHost } from '../tenancy/resolver.js';
 import { loadTenantTheme, themeCopy } from '../tenancy/theme.js';
 
 export function staffToDto(row: UserRow): StaffDto {
@@ -53,6 +55,27 @@ export async function assertEmailAvailable(core: CoreContext, tenantId: string, 
 /** `<protocol>://<host>` of the current request (honors X-Forwarded-* behind the proxy). */
 export function requestBaseUrl(request: FastifyRequest): string {
   return `${request.protocol}://${request.host}`;
+}
+
+/**
+ * Base URL for links e-mailed/sent to users of the request tenant (invites, password reset).
+ * The request host is used only when it is one of the tenant's registered domains; otherwise
+ * (DEFAULT_TENANT_SLUG fallback, forged `Host`/`X-Forwarded-Host`) the tenant's public URL
+ * (primary domain / PUBLIC_BASE_URL_TEMPLATE) — a secret token is never sent to a host chosen by
+ * whoever made the request (host header poisoning).
+ */
+export async function tenantLinkBaseUrl(core: CoreContext, request: FastifyRequest): Promise<string> {
+  const tenantId = request.tenant.id;
+  const host = normalizeHost(request.host);
+  if (host) {
+    const [match] = await core.db
+      .select({ id: tenantDomains.id })
+      .from(tenantDomains)
+      .where(and(eq(tenantDomains.tenantId, tenantId), eq(tenantDomains.domain, host)))
+      .limit(1);
+    if (match) return requestBaseUrl(request);
+  }
+  return (await tenantPublicBaseUrl(core, tenantId, request)) ?? requestBaseUrl(request);
 }
 
 /** Phone digits for wa.me (Brazilian numbers without country code get 55). Null when unusable. */
@@ -116,28 +139,12 @@ export async function inviteUser(
   let emailed = false;
   if (core.mail.enabled && user.email) {
     try {
-      const subject = themeCopy(theme, 'invite.email.subject', 'Seu acesso ao app da {clinic}', vars);
-      const intro = themeCopy(
-        theme,
-        'invite.email.body',
-        isStaff
-          ? 'Você foi convidado(a) para acessar o app da equipe da {clinic}. Clique no botão abaixo para criar sua senha.'
-          : 'A {clinic} convidou você para acompanhar sua jornada cirúrgica pelo app. Clique no botão abaixo para criar sua senha.',
-        vars,
+      const logoUrl = await resolveEmailLogoUrl(core.branding, user.tenantId, input.baseUrl);
+      const mail = inviteEmail(
+        { theme, logoUrl },
+        { name: user.name, link: inviteUrl, isStaff, validDays: Math.round(INVITE_TTL_MS / 86_400_000) },
       );
-      const validity = 'O link é válido por 7 dias. Se você não esperava este convite, ignore este e-mail.';
-      await core.mail.send({
-        to: user.email,
-        subject,
-        fromName: clinic,
-        text: `Olá, ${vars.firstName}!\n\n${intro}\n\n${inviteUrl}\n\n${validity}`,
-        html: renderEmailHtml({
-          title: `Olá, ${vars.firstName}!`,
-          paragraphs: [intro],
-          action: { label: 'Criar minha senha', url: inviteUrl },
-          footer: validity,
-        }),
-      });
+      await core.mail.send({ to: user.email, subject: mail.subject, fromName: mail.fromName, text: mail.text, html: mail.html });
       emailed = true;
     } catch (err) {
       core.logger.error({ err, userId: user.id }, 'failed to e-mail invite');

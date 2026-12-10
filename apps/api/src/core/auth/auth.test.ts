@@ -37,6 +37,11 @@ describe('auth', () => {
     expect(at).toMatch(/Path=\//);
     expect(rt).toMatch(/Path=\/api\/auth/);
     expect(rt).toMatch(/HttpOnly/i);
+    // JS-readable "session may exist" flag (no secret): lets the web skip /me when anonymous.
+    const hint = setCookie.find((c) => c.startsWith('jr_s='))!;
+    expect(hint).toMatch(/^jr_s=1;/);
+    expect(hint).not.toMatch(/HttpOnly/i);
+    expect(hint).toMatch(/Path=\/;/);
 
     const me = await t.app.inject({ method: 'GET', url: '/api/auth/me', headers: { host: tenant.host, cookie: cookieHeader(cookiesFrom(res)) } });
     expect(me.statusCode).toBe(200);
@@ -139,6 +144,7 @@ describe('auth', () => {
     const cleared = ([] as string[]).concat(res.headers['set-cookie'] as string[]);
     expect(cleared.some((c) => c.startsWith('jr_at=;'))).toBe(true);
     expect(cleared.some((c) => c.startsWith('jr_rt=;'))).toBe(true);
+    expect(cleared.some((c) => c.startsWith('jr_s=;'))).toBe(true);
     const me = await t.app.inject({ method: 'GET', url: '/api/auth/me', headers });
     expect(me.statusCode).toBe(401);
     const refresh = await t.app.inject({ method: 'POST', url: '/api/auth/refresh', headers });
@@ -388,6 +394,7 @@ describe('platform admin auth', () => {
     expect(c.jr_prt).toBeTruthy();
     const setCookie = ([] as string[]).concat(res.headers['set-cookie'] as string[]);
     expect(setCookie.find((x) => x.startsWith('jr_prt='))).toMatch(/Path=\/api\/platform\/auth/);
+    expect(setCookie.find((x) => x.startsWith('jr_ps='))).toMatch(/^jr_ps=1;.*Path=\//);
 
     const me = await t.app.inject({ method: 'GET', url: '/api/platform/auth/me', headers: { cookie: `jr_pat=${c.jr_pat}` } });
     expect(me.statusCode).toBe(200);

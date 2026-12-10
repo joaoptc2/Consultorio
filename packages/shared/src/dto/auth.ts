@@ -3,6 +3,14 @@ import { PermissionSchema, RoleSchema } from '../roles.js';
 import { EmailSchema, IsoDateTime, PasswordSchema, PersonNameSchema, PhoneSchema } from './common.js';
 import { TenantPublicSchema } from './tenant.js';
 
+/**
+ * Non-secret cookies (readable by JavaScript, value `1`) set next to the httpOnly session cookies:
+ * they only tell the web app that a session *may* exist, so an anonymous visit does not fire a
+ * `/me` request that is bound to answer 401. Never used for authorization.
+ */
+export const SESSION_HINT_COOKIE = 'jr_s';
+export const PLATFORM_SESSION_HINT_COOKIE = 'jr_ps';
+
 export const LoginBodySchema = z.object({
   email: EmailSchema,
   password: z.string().min(1, 'Informe a senha').max(200),

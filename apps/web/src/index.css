@@ -1,0 +1,257 @@
+@import 'tailwindcss';
+
+/*
+ * White label: every color, font and radius comes from the tenant theme as `--jr-*` CSS variables
+ * (packages/shared themeToCssVars). In production the API injects them in <head>; in dev the
+ * ThemeProvider applies them after the bootstrap fetch.
+ *
+ * Tailwind's default palette is removed (`--color-*: initial`) so literal colors such as
+ * `bg-gray-100` do not exist: components can only use theme tokens (`bg-surface`, `text-text-muted`…).
+ */
+@theme {
+  --color-*: initial;
+  --font-*: initial;
+  --breakpoint-xs: 24rem;
+}
+
+@theme inline {
+  --color-bg: var(--jr-bg);
+  --color-surface: var(--jr-surface);
+  --color-surface-muted: var(--jr-surface-muted);
+  --color-border: var(--jr-border);
+  --color-text: var(--jr-text);
+  --color-text-muted: var(--jr-text-muted);
+  --color-primary: var(--jr-primary);
+  --color-primary-fg: var(--jr-primary-fg);
+  --color-accent: var(--jr-accent);
+  --color-accent-soft: var(--jr-accent-soft);
+  --color-accent-fg: var(--jr-accent-fg);
+  --color-success: var(--jr-success);
+  --color-success-soft: var(--jr-success-soft);
+  --color-warning: var(--jr-warning);
+  --color-warning-soft: var(--jr-warning-soft);
+  --color-danger: var(--jr-danger);
+  --color-danger-soft: var(--jr-danger-soft);
+  --color-info: var(--jr-info);
+  --color-info-soft: var(--jr-info-soft);
+  --color-sidebar-bg: var(--jr-sidebar-bg);
+  --color-sidebar-fg: var(--jr-sidebar-fg);
+  --color-sidebar-muted: var(--jr-sidebar-muted);
+  --color-sidebar-active: var(--jr-sidebar-active);
+  --color-event-surgery: var(--jr-event-surgery);
+  --color-event-surgery-fg: var(--jr-event-surgery-fg);
+  --color-event-consult: var(--jr-event-consult);
+  --color-event-consult-border: var(--jr-event-consult-border);
+  --color-event-return: var(--jr-event-return);
+  --color-event-return-border: var(--jr-event-return-border);
+
+  --font-sans: var(--jr-font-sans);
+  --font-heading: var(--jr-font-heading);
+
+  --radius-card: var(--jr-radius-card);
+  --radius-control: var(--jr-radius-control);
+  --radius-input: var(--jr-radius-input);
+}
+
+/* Wordmark (brand text) — letter spacing / weight / case from the theme. */
+@utility wordmark {
+  letter-spacing: var(--jr-wordmark-letter-spacing);
+  font-weight: var(--jr-wordmark-weight);
+  text-transform: var(--jr-wordmark-transform);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* Caps, letter-spaced section label (“PROCEDIMENTO”, “PRÓXIMOS COMPROMISSOS”). */
+@utility eyebrow {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  line-height: 1.2;
+}
+
+/* Safe areas (iOS notch / home indicator). */
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+@utility pl-safe {
+  padding-left: env(safe-area-inset-left);
+}
+@utility pr-safe {
+  padding-right: env(safe-area-inset-right);
+}
+@utility mb-safe {
+  margin-bottom: env(safe-area-inset-bottom);
+}
+
+/*
+ * Patient bottom tab bar: `--jr-tabbar-height` is its full height (safe area included).
+ * `pb-tabbar` pads scrolling content above it; `bottom-tabbar` pins fixed UI (e.g. a composer) on top of it.
+ */
+@utility pb-tabbar {
+  padding-bottom: calc(var(--jr-tabbar-height) + 1.5rem);
+}
+@utility bottom-tabbar {
+  bottom: var(--jr-tabbar-height);
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@layer base {
+  :root {
+    /* 0.75rem top + 1.5rem icon + 0.375rem gap + 0.6875rem label + 1px border + bottom inset. */
+    --jr-tabbar-height: calc(3.3125rem + 1px + max(env(safe-area-inset-bottom), 1.75rem));
+  }
+
+  html {
+    font-size: var(--jr-base-size, 16px);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--jr-bg);
+    color: var(--jr-text);
+    font-family: var(--jr-font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--jr-font-heading);
+  }
+
+  :focus {
+    outline: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--jr-accent);
+    outline-offset: 2px;
+  }
+
+  button,
+  [role='button'] {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  button:disabled,
+  [aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+
+  ::selection {
+    background-color: var(--jr-accent-soft);
+    color: var(--jr-text);
+  }
+
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+  }
+
+  #root {
+    min-height: 100dvh;
+    isolation: isolate;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@keyframes jr-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes jr-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes jr-sheet-right {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes jr-sheet-left {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes jr-pop-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes jr-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes jr-shimmer {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 1;
+  }
+}

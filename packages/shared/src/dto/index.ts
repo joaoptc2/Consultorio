@@ -7,3 +7,8 @@ export * from './patient.js';
 export * from './staff.js';
 export * from './notification.js';
 export * from './file.js';
+export * from './platform.js';
+export * from './admin.js';
+export * from './journey.js';
+export * from './chat.js';
+export * from './agenda.js';

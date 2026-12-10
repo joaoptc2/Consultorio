@@ -1,0 +1,260 @@
+import { platformMessages } from './pt-BR.platform';
+import { staffMessages } from './pt-BR.staff';
+
+/**
+ * Core pt-BR dictionary. Every core UI string lives here; modules ship their own `i18n`
+ * (keys prefixed by the module key) and the tenant can override any key via `theme.copy`.
+ *
+ * Interpolation: `{var}`. Default vars available everywhere: `{clinic}` (brand name) and `{app}`
+ * (PWA app name). Plurals: `<key>.one` / `<key>.other` used by `t.plural(key, count)`.
+ */
+export const coreMessages = {
+  ...staffMessages,
+  ...platformMessages,
+  // ------------------------------------------------------------------ common
+  'common.save': 'Salvar',
+  'common.saving': 'Salvando…',
+  'common.cancel': 'Cancelar',
+  'common.close': 'Fechar',
+  'common.back': 'Voltar',
+  'common.continue': 'Continuar',
+  'common.confirm': 'Confirmar',
+  'common.edit': 'Editar',
+  'common.delete': 'Excluir',
+  'common.remove': 'Remover',
+  'common.add': 'Adicionar',
+  'common.search': 'Buscar',
+  'common.retry': 'Tentar novamente',
+  'common.loading': 'Carregando…',
+  'common.optional': 'opcional',
+  'common.seeAll': 'Ver tudo',
+  'common.yes': 'Sim',
+  'common.no': 'Não',
+  'common.or': 'ou',
+  'common.dismiss': 'Dispensar',
+  'common.open': 'Abrir',
+  'common.send': 'Enviar',
+  'common.done': 'Concluído',
+  'common.error.generic': 'Algo deu errado. Tente novamente em instantes.',
+  'common.error.network': 'Sem conexão com o servidor. Verifique sua internet e tente novamente.',
+
+  // ------------------------------------------------------------------ boot (before tenant styling)
+  'boot.loading': 'Carregando…',
+  'boot.tenantNotFound.title': 'Clínica não encontrada',
+  'boot.tenantNotFound.description':
+    'Este endereço não está associado a nenhuma clínica. Confira o link que você recebeu ou fale com a sua clínica.',
+  'boot.tenantSuspended.title': 'Acesso temporariamente indisponível',
+  'boot.tenantSuspended.description': 'O acesso a esta clínica está suspenso no momento. Fale com a clínica para mais informações.',
+  'boot.error.title': 'Não foi possível abrir o app',
+  'boot.error.description': 'Verifique sua conexão com a internet e tente novamente.',
+
+  // ------------------------------------------------------------------ validation
+  'validation.required': 'Campo obrigatório',
+  'validation.email': 'Informe um e-mail válido',
+  'validation.passwordMin': 'A senha deve ter pelo menos 8 caracteres',
+  'validation.passwordMismatch': 'As senhas não conferem',
+  'validation.terms': 'Para continuar, aceite os termos de uso e a política de privacidade.',
+  'validation.phone': 'Telefone inválido',
+
+  // ------------------------------------------------------------------ auth
+  'auth.login.title': 'Entrar',
+  'auth.login.subtitle': 'Acesse sua conta da {clinic}.',
+  'auth.login.email': 'E-mail',
+  'auth.login.emailPlaceholder': 'seu@email.com',
+  'auth.login.password': 'Senha',
+  'auth.login.submit': 'Entrar',
+  'auth.login.forgot': 'Esqueci minha senha',
+  'auth.login.firstAccess': 'Primeiro acesso? Use o link de convite enviado pela clínica.',
+  'auth.password.show': 'Mostrar senha',
+  'auth.password.hide': 'Ocultar senha',
+  'auth.password.hint': 'Mínimo de 8 caracteres.',
+  'auth.logout': 'Sair',
+  'auth.sessionExpired': 'Sua sessão expirou. Entre novamente.',
+
+  'auth.invite.title': 'Crie sua senha',
+  'auth.invite.greeting': 'Olá, {firstName}!',
+  'auth.invite.patientDescription': 'A {clinic} preparou o seu acesso ao app. Crie uma senha para acompanhar sua jornada.',
+  'auth.invite.staffDescription': 'Você foi convidado(a) para a equipe da {clinic}. Crie uma senha para acessar o painel.',
+  'auth.invite.email': 'Seu e-mail de acesso',
+  'auth.invite.password': 'Nova senha',
+  'auth.invite.confirm': 'Confirme a senha',
+  'auth.invite.terms':
+    'Li e aceito os termos de uso e a política de privacidade e autorizo a clínica a tratar meus dados de saúde para o acompanhamento do meu tratamento (LGPD).',
+  'auth.invite.submit': 'Criar senha e entrar',
+  'auth.invite.expires': 'Convite válido até {date}.',
+  'auth.invite.invalid.title': 'Convite indisponível',
+  'auth.invite.invalid.description':
+    'Este link de convite é inválido, já foi usado ou expirou. Peça um novo convite à clínica.',
+  'auth.invite.goToLogin': 'Ir para o login',
+
+  'auth.forgot.title': 'Recuperar senha',
+  'auth.forgot.description': 'Informe seu e-mail. Se ele estiver cadastrado, enviaremos um link para você criar uma nova senha.',
+  'auth.forgot.submit': 'Enviar link',
+  'auth.forgot.sent.title': 'Verifique seu e-mail',
+  'auth.forgot.sent.description':
+    'Se houver uma conta com {email}, você receberá um link em instantes. Não chegou? Confira o spam ou peça um novo convite à clínica.',
+  'auth.forgot.backToLogin': 'Voltar para o login',
+
+  'auth.reset.title': 'Nova senha',
+  'auth.reset.description': 'Crie uma nova senha para {email}.',
+  'auth.reset.password': 'Nova senha',
+  'auth.reset.confirm': 'Confirme a nova senha',
+  'auth.reset.submit': 'Salvar nova senha',
+  'auth.reset.success.title': 'Senha alterada',
+  'auth.reset.success.description': 'Sua senha foi redefinida. Entre com a nova senha.',
+  'auth.reset.invalid.title': 'Link indisponível',
+  'auth.reset.invalid.description': 'Este link de redefinição expirou ou já foi usado. Peça um novo link.',
+  'auth.reset.requestNew': 'Pedir novo link',
+
+  // ------------------------------------------------------------------ roles
+  'role.admin': 'Administrador(a)',
+  'role.doctor': 'Médico(a) / Profissional',
+  'role.staff': 'Atendimento',
+  'role.patient': 'Paciente',
+
+  // ------------------------------------------------------------------ navigation
+  'nav.main': 'Navegação principal',
+  'nav.home': 'Início',
+  'nav.notifications': 'Notificações',
+  'nav.account': 'Minha conta',
+  'nav.dashboard': 'Painel',
+  'nav.patients': 'Pacientes',
+  'nav.team': 'Equipe',
+  'nav.settings': 'Configurações',
+  'nav.openMenu': 'Abrir menu',
+  'nav.closeMenu': 'Fechar menu',
+  'nav.badge': '{count} novos',
+  'nav.skipToContent': 'Pular para o conteúdo',
+
+  // ------------------------------------------------------------------ patient home
+  'home.notifications': 'Notificações',
+  'home.notificationsUnread': 'Notificações, {count} não lidas',
+  'home.account': 'Minha conta',
+  'home.greeting': 'Olá, {firstName}',
+  'home.empty.title': 'Tudo certo por aqui',
+  'home.empty.description': 'Em breve as informações da sua jornada com a {clinic} vão aparecer aqui.',
+
+  // ------------------------------------------------------------------ notifications
+  'notifications.eyebrow': 'Avisos',
+  'notifications.title': 'Notificações',
+  'notifications.markAll': 'Marcar todas como lidas',
+  'notifications.markRead': 'Marcar como lida',
+  'notifications.unread.one': '{count} não lida',
+  'notifications.unread.other': '{count} não lidas',
+  'notifications.empty.title': 'Nenhuma notificação',
+  'notifications.empty.description': 'Quando a clínica enviar avisos, eles aparecem aqui.',
+  'notifications.loadMore': 'Carregar mais',
+  'notifications.allRead': 'Todas as notificações foram marcadas como lidas.',
+
+  // ------------------------------------------------------------------ account
+  'account.eyebrow': 'Perfil',
+  'account.title': 'Minha conta',
+  'account.profile': 'Dados pessoais',
+  'account.name': 'Nome',
+  'account.email': 'E-mail',
+  'account.emailHint': 'Para alterar o e-mail, fale com a clínica.',
+  'account.phone': 'Telefone (WhatsApp)',
+  'account.phonePlaceholder': '(11) 98765-4321',
+  'account.saveProfile': 'Salvar dados',
+  'account.profileSaved': 'Dados atualizados.',
+  'account.security': 'Segurança',
+  'account.changePassword': 'Alterar senha',
+  'account.changePasswordDescription': 'Por segurança, as outras sessões abertas serão encerradas.',
+  'account.currentPassword': 'Senha atual',
+  'account.newPassword': 'Nova senha',
+  'account.confirmPassword': 'Confirme a nova senha',
+  'account.passwordChanged': 'Senha alterada com sucesso.',
+  'account.app': 'Aplicativo',
+  'account.notifications': 'Notificações no aparelho',
+  'account.install': 'Instalar app',
+  'account.installDescription': 'Acesse a {clinic} direto da tela de início.',
+  'account.installed': 'App instalado neste aparelho',
+  'account.logout': 'Sair da conta',
+  'account.version': 'Versão {version}',
+
+  // ------------------------------------------------------------------ push
+  'push.enable': 'Ativar notificações',
+  'push.disable': 'Desativar',
+  'push.description': 'Receba lembretes e mensagens da clínica mesmo com o app fechado.',
+  'push.enabled': 'Notificações ativadas',
+  'push.enabledDescription': 'Você vai receber os avisos da clínica neste aparelho.',
+  'push.activated': 'Notificações ativadas!',
+  'push.deactivated': 'Notificações desativadas neste aparelho.',
+  'push.denied': 'As notificações estão bloqueadas. Libere nas configurações do navegador ou do aparelho.',
+  'push.unsupported': 'Este navegador não permite notificações.',
+  'push.iosInstall':
+    'No iPhone, as notificações funcionam com o app instalado na Tela de Início (iOS 16.4 ou superior). Instale o app e abra por ele para ativar.',
+  'push.notConfigured': 'As notificações ainda não estão disponíveis nesta clínica.',
+  'push.unavailable': 'As notificações ficam disponíveis no app publicado (não no modo de desenvolvimento).',
+  'push.error': 'Não foi possível ativar as notificações. Tente novamente.',
+
+  // ------------------------------------------------------------------ install (PWA)
+  'install.title': 'Instale o app',
+  'install.description': 'Coloque a {clinic} na tela de início e receba avisos da sua jornada.',
+  'install.action': 'Instalar',
+  'install.dismiss': 'Agora não',
+  'install.installed': 'App instalado!',
+  'install.ios.title': 'Instalar no iPhone',
+  'install.ios.intro': 'Em poucos segundos o app fica na sua tela de início, como qualquer outro aplicativo.',
+  'install.ios.step1': 'Toque no botão Compartilhar',
+  'install.ios.step1Hint': 'Na barra do Safari (embaixo ou no topo da tela).',
+  'install.ios.step2': 'Escolha “Adicionar à Tela de Início”',
+  'install.ios.step2Hint': 'Role a lista de opções se não encontrar.',
+  'install.ios.step3': 'Toque em “Adicionar”',
+  'install.ios.step3Hint': 'Depois, abra o app pelo novo ícone.',
+  'install.ios.ok': 'Entendi',
+  'install.other.title': 'Instalar o app',
+  'install.other.description': 'Use o menu do navegador e escolha “Instalar app” ou “Adicionar à tela inicial”.',
+
+  // ------------------------------------------------------------------ PWA lifecycle
+  'pwa.updateAvailable': 'Nova versão disponível',
+  'pwa.update': 'Atualizar',
+  'pwa.offline': 'Você está sem conexão. Algumas informações podem estar desatualizadas.',
+
+  // ------------------------------------------------------------------ staff
+  'staff.greeting.morning': 'Bom dia, {firstName}',
+  'staff.greeting.afternoon': 'Boa tarde, {firstName}',
+  'staff.greeting.evening': 'Boa noite, {firstName}',
+  'staff.searchPatient': 'Buscar paciente',
+  'staff.dashboard.empty.title': 'Seu painel está pronto',
+  'staff.dashboard.empty.description': 'Os indicadores e painéis aparecem aqui conforme os módulos ativos da clínica.',
+  'staff.patients.eyebrow': 'Cadastro',
+  'staff.patients.title': 'Pacientes',
+  'staff.patient.eyebrow': 'Ficha do paciente',
+  'staff.patient.title': 'Paciente',
+  'staff.team.eyebrow': 'Clínica',
+  'staff.team.title': 'Equipe',
+  'staff.settings.eyebrow': 'Clínica',
+  'staff.settings.title': 'Configurações',
+  'staff.settings.empty': 'Nenhuma configuração disponível para os módulos ativos.',
+  'staff.placeholder.title': 'Em construção',
+  'staff.placeholder.description': 'Esta área estará disponível em breve.',
+  'staff.currentUser': 'Usuário conectado',
+
+  // ------------------------------------------------------------------ platform
+  'platform.title': 'Plataforma',
+  'platform.subtitle': 'Painel do operador',
+  'platform.login.title': 'Acesso da plataforma',
+  'platform.login.subtitle': 'Área restrita ao operador da plataforma.',
+  'platform.tenants.eyebrow': 'Plataforma',
+  'platform.tenants.title': 'Clínicas',
+  'platform.tenant.eyebrow': 'Clínica',
+  'platform.tenant.title': 'Detalhes da clínica',
+
+  // ------------------------------------------------------------------ errors / misc
+  'notFound.title': 'Página não encontrada',
+  'notFound.description': 'O endereço acessado não existe ou foi movido.',
+  'notFound.home': 'Voltar ao início',
+  'forbidden.title': 'Acesso não permitido',
+  'forbidden.description': 'Você não tem permissão para ver esta página.',
+  'ui.error.title': 'Algo deu errado',
+  'ui.error.description': 'Não foi possível carregar as informações.',
+  'ui.empty.title': 'Nada por aqui ainda',
+  'ui.table.empty': 'Nenhum registro encontrado.',
+  'ui.loading': 'Carregando',
+  'ui.close': 'Fechar',
+  'ui.toast.region': 'Notificações do app',
+  'ui.progress': '{value} de {max}',
+} as const satisfies Record<string, string>;
+
+export type CoreMessageKey = keyof typeof coreMessages;

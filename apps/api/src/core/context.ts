@@ -16,6 +16,8 @@ import { TenantModuleService } from './modules/state.js';
 import type { ApiModuleDefinition, ModuleContext } from './modules/types.js';
 import { DefaultNotifier, type Notifier } from './notifications/notifier.js';
 import { NoopPushSender, type PushSender } from './notifications/push.js';
+import { WebPushSender, vapidConfigFromEnv } from './notifications/web-push.js';
+import { BrandingService } from './branding/service.js';
 import { createNoopRealtime } from './realtime/recording.js';
 import type { Realtime } from './realtime/types.js';
 import { ServiceRegistry } from './services/registry.js';
@@ -40,6 +42,8 @@ export interface CoreContext {
   storage: FileStorage;
   audit: Audit;
   mail: Mailer;
+  /** Tenant logos/icons (uploads, generated PWA icons, default initials icons). */
+  branding: BrandingService;
 }
 
 export interface CreateCoreOptions {
@@ -49,7 +53,7 @@ export interface CreateCoreOptions {
   modules: readonly ApiModuleDefinition[];
   /** Default: in-memory (scripts). The server passes PgBossJobs. */
   jobs?: Jobs;
-  /** Default: NoopPushSender with VAPID_PUBLIC_KEY. */
+  /** Default: WebPushSender when VAPID keys are configured, NoopPushSender otherwise. */
   push?: PushSender;
   /** Default: SMTP when SMTP_URL is set, logging otherwise. */
   mail?: Mailer;
@@ -64,14 +68,17 @@ export function createCoreContext(opts: CreateCoreOptions): CoreContext {
   const registry = new ModuleRegistry(opts.modules);
   const storage = opts.storage ?? new LocalFileStorage(env.STORAGE_DIR);
   const realtime = opts.realtime ?? createNoopRealtime();
-  const push = opts.push ?? new NoopPushSender(env.VAPID_PUBLIC_KEY ?? null);
+  const vapid = vapidConfigFromEnv(env);
+  const push = opts.push ?? (vapid ? new WebPushSender(db, vapid, logger.child({ component: 'push' })) : new NoopPushSender(null));
+  const maxBytes = Math.round(env.UPLOAD_MAX_MB * 1024 * 1024);
+  const files = new DefaultFilesService(db, storage, { maxBytes });
   return {
     env,
     db,
     logger,
     registry,
     modules: new TenantModuleService(db, registry, logger),
-    tenants: new TenantResolver(db, { defaultTenantSlug: env.DEFAULT_TENANT_SLUG }),
+    tenants: new TenantResolver(db, { defaultTenantSlug: env.DEFAULT_TENANT_SLUG, noFallbackHosts: env.PLATFORM_HOST ? [env.PLATFORM_HOST] : [] }),
     auth: new AuthService(db, new TokenService(env.JWT_SECRET)),
     events: new EventBus(logger),
     services: new ServiceRegistry(),
@@ -79,10 +86,11 @@ export function createCoreContext(opts: CreateCoreOptions): CoreContext {
     realtime,
     notify: new DefaultNotifier(db, realtime, push, logger),
     push,
-    files: new DefaultFilesService(db, storage, { maxBytes: Math.round(env.UPLOAD_MAX_MB * 1024 * 1024) }),
+    files,
     storage,
     audit: new DbAudit(db, logger),
     mail: opts.mail ?? createMailer(env, logger),
+    branding: new BrandingService(db, files, { maxBytes }),
   };
 }
 

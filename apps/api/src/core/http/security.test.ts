@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { defineModule } from '../modules/types.js';
+import { TenantResolver } from '../tenancy/resolver.js';
 import { type TestApp, buildTestApp } from '../../test/helpers.js';
 
 const echoModule = defineModule({
@@ -39,6 +40,21 @@ describe('HTTP security: CSRF, tenancy, error format', () => {
     });
     expect(res.statusCode).toBe(403);
     expect(res.json().error.code).toBe('CSRF_REJECTED');
+  });
+
+  it('rejects mutations without X-Requested-With even when the path is percent-encoded', async () => {
+    const tenant = await t.factory.tenant();
+    const staff = await t.factory.staff(tenant);
+    const { 'x-requested-with': _csrf, ...noCsrf } = await t.login(staff);
+    for (const url of ['/%61pi/auth/logout', '/%61%70%69/auth/logout', '/api/auth/logout']) {
+      const res = await t.app.inject({ method: 'POST', url, headers: noCsrf });
+      expect(res.statusCode, url).toBe(403);
+      expect(res.json().error.code, url).toBe('CSRF_REJECTED');
+    }
+    // Checks see the path exactly as the router does: an encoded public route is still the public route.
+    const res = await t.app.inject({ method: 'POST', url: '/api/m/chat/%70ublic/webhook', headers: { host: 'unknown.test' }, payload: {} });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ received: true, tenant: null });
   });
 
   it('exempts module public routes from CSRF and tenant resolution', async () => {
@@ -129,9 +145,58 @@ describe('tenancy options', () => {
       const headers = await t.loginPlatform(admin);
       const wrongHost = await t.app.inject({ method: 'GET', url: '/api/platform/auth/me', headers: { ...headers, host: 'clinica.test' } });
       expect(wrongHost.statusCode).toBe(404);
+      const encoded = await t.app.inject({ method: 'GET', url: '/api/%70latform/auth/me', headers: { ...headers, host: 'clinica.test' } });
+      expect(encoded.statusCode).toBe(404);
       const ok = await t.app.inject({ method: 'GET', url: '/api/platform/auth/me', headers: { ...headers, host: 'ops.plataforma.test' } });
       expect(ok.statusCode).toBe(200);
       expect(ok.json().admin.id).toBe(admin.id);
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('never builds invite or reset links on a host that is not a domain of the clinic', async () => {
+    const t = await buildTestApp({ env: { DEFAULT_TENANT_SLUG: 'padrao' } });
+    try {
+      const tenant = await t.factory.tenant({ slug: 'padrao', domains: ['app.clinica-padrao.test'] });
+      const staff = await t.factory.staff(tenant);
+      const patient = await t.factory.patient(tenant, { email: 'paciente@padrao.test' });
+      // "evil.test" matches no domain and falls back to the default clinic (DEFAULT_TENANT_SLUG).
+      const headers = { ...(await t.login(staff)), host: 'evil.test' };
+      const invite = await t.app.inject({ method: 'POST', url: `/api/patients/${patient.id}/invite`, headers });
+      expect(invite.statusCode).toBe(200);
+      expect(invite.json().inviteUrl).toMatch(/^http:\/\/app\.clinica-padrao\.test\/convite\//);
+
+      // Same through X-Forwarded-Host (trustProxy).
+      const viaProxy = await t.app.inject({
+        method: 'POST',
+        url: `/api/patients/${patient.id}/invite`,
+        headers: { ...headers, host: 'app.clinica-padrao.test', 'x-forwarded-host': 'evil.test' },
+      });
+      expect(viaProxy.json().inviteUrl).toMatch(/^http:\/\/app\.clinica-padrao\.test\/convite\//);
+
+      // A registered domain of the clinic is kept as-is (port included).
+      const own = await t.app.inject({ method: 'POST', url: `/api/patients/${patient.id}/invite`, headers: { ...headers, host: 'app.clinica-padrao.test:5173' } });
+      expect(own.json().inviteUrl).toMatch(/^http:\/\/app\.clinica-padrao\.test:5173\/convite\//);
+
+      // Password reset e-mail.
+      await t.factory.user(tenant, { role: 'patient', email: 'ativa@padrao.test' });
+      const forgot = await t.app.inject({ method: 'POST', url: '/api/auth/forgot-password', headers: { ...t.anon({ host: 'evil.test' }) }, payload: { email: 'ativa@padrao.test' } });
+      expect(forgot.statusCode).toBe(200);
+      const sent = t.mail.sent.at(-1);
+      expect(sent?.text).toContain('http://app.clinica-padrao.test/redefinir-senha/');
+      expect(sent?.text).not.toContain('evil.test');
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('keeps the Host → tenant cache bounded (random hosts cannot grow memory forever)', async () => {
+    const t = await buildTestApp();
+    try {
+      const resolver = new TenantResolver(t.db, { maxCachedHosts: 3 });
+      for (const host of ['a.test', 'b.test', 'c.test', 'd.test', 'e.test']) await resolver.resolve(host);
+      expect(resolver.cacheSize).toBeLessThanOrEqual(3);
     } finally {
       await t.close();
     }

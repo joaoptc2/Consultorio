@@ -15,21 +15,28 @@ import {
 import { z } from 'zod';
 import { type Env, loadEnv } from './config/env.js';
 import { ACCESS_COOKIE } from './core/auth/cookies.js';
+import { adminRoutes } from './core/admin/routes.js';
 import { authRoutes } from './core/auth/routes.js';
 import { publicRoutes } from './core/bootstrap/routes.js';
+import { brandingRoutes } from './core/branding/routes.js';
 import { type CoreContext, createCoreContext, runModulesOnReady } from './core/context.js';
 import { type Db, closeDb, createDb, pgErrorCode } from './core/db/client.js';
+import { fileRoutes } from './core/files/routes.js';
 import type { FileStorage } from './core/files/storage.js';
 import { registerCsrf } from './core/http/csrf.js';
 import { AppError, codeForStatus } from './core/http/errors.js';
 import { registerAuthDecorators } from './core/http/guards.js';
+import { registerSpa } from './core/http/spa.js';
+import { internalRoutes } from './core/internal/routes.js';
 import type { Jobs } from './core/jobs/types.js';
 import { buildLoggerOptions } from './core/logging/index.js';
 import type { Mailer } from './core/mail/index.js';
 import { mountModules } from './core/modules/mount.js';
 import type { ApiModuleDefinition } from './core/modules/types.js';
 import type { PushSender } from './core/notifications/push.js';
+import { notificationRoutes } from './core/notifications/routes.js';
 import { platformAuthRoutes } from './core/platform/auth-routes.js';
+import { platformRoutes } from './core/platform/routes.js';
 import { patientRoutes } from './core/patients/routes.js';
 import { RecordingRealtime } from './core/realtime/recording.js';
 import { SocketRealtime } from './core/realtime/socket.js';
@@ -183,10 +190,6 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     return reply.status(status).send({ error: { code: generic.code, message: generic.message } });
   });
 
-  app.setNotFoundHandler((request, reply) => {
-    reply.status(404).send({ error: { code: 'NOT_FOUND', message: `Rota não encontrada: ${request.method} ${request.url.split('?')[0]}` } });
-  });
-
   // ---------------------------------------------------------------- routes
   await app.register(async (scope) => publicRoutes(scope.withTypeProvider<ZodTypeProvider>()));
   await app.register(async (scope) => authRoutes(scope.withTypeProvider<ZodTypeProvider>()));
@@ -194,7 +197,17 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   await app.register(async (scope) => meRoutes(scope.withTypeProvider<ZodTypeProvider>()));
   await app.register(async (scope) => staffRoutes(scope.withTypeProvider<ZodTypeProvider>()));
   await app.register(async (scope) => patientRoutes(scope.withTypeProvider<ZodTypeProvider>()));
+  await app.register(async (scope) => fileRoutes(scope.withTypeProvider<ZodTypeProvider>()));
+  await app.register(async (scope) => notificationRoutes(scope.withTypeProvider<ZodTypeProvider>()));
+  await app.register(async (scope) => adminRoutes(scope.withTypeProvider<ZodTypeProvider>()));
+  await app.register(async (scope) => platformRoutes(scope.withTypeProvider<ZodTypeProvider>()));
+  await app.register(async (scope) => brandingRoutes(scope.withTypeProvider<ZodTypeProvider>()));
+  await app.register(async (scope) => internalRoutes(scope.withTypeProvider<ZodTypeProvider>()));
   await mountModules(app);
+
+  // ---------------------------------------------------------------- web app (SPA) + JSON 404
+  // Static build files, index.html with the tenant head for app routes, JSON 404 for the rest.
+  await registerSpa(app);
 
   // ---------------------------------------------------------------- realtime
   if (socketRealtime) {

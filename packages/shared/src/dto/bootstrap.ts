@@ -15,6 +15,12 @@ export type BootstrapModule = z.infer<typeof BootstrapModuleSchema>;
  * `window.__BOOTSTRAP__` in index.html. Only enabled modules are listed, in dependency order.
  */
 export const BootstrapResponseSchema = z.object({
+  /**
+   * `tenant` (a clinic) or `platform` (PLATFORM_HOST without a clinic: neutral payload with a
+   * placeholder tenant — nil id, slug `plataforma` — default theme and no modules; only the
+   * `/plataforma` routes make sense there).
+   */
+  kind: z.enum(['tenant', 'platform']).optional(),
   tenant: TenantPublicSchema,
   theme: ThemeConfigSchema,
   assets: z.object({
