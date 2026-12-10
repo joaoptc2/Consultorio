@@ -1,0 +1,99 @@
+import { z } from 'zod';
+import {
+  EmailSchema,
+  IsoDate,
+  IsoDateTime,
+  PaginationQuerySchema,
+  PersonNameSchema,
+  PhoneSchema,
+  paginatedSchema,
+} from './common.js';
+
+export const USER_STATUSES = ['invited', 'active', 'disabled'] as const;
+export const UserStatusSchema = z.enum(USER_STATUSES);
+export type UserStatus = z.infer<typeof UserStatusSchema>;
+
+export const USER_STATUS_LABELS: Record<UserStatus, string> = {
+  invited: 'Convite pendente',
+  active: 'Ativo',
+  disabled: 'Desativado',
+};
+
+/** Validates a CPF (11 digits + check digits). Accepts formatted input; returns digits only. */
+export function normalizeCpf(input: string): string | null {
+  const digits = input.replace(/\D/g, '');
+  if (digits.length !== 11 || /^(\d)\1{10}$/.test(digits)) return null;
+  const calc = (len: number): number => {
+    let sum = 0;
+    for (let i = 0; i < len; i++) sum += Number(digits[i]) * (len + 1 - i);
+    const rest = (sum * 10) % 11;
+    return rest === 10 ? 0 : rest;
+  };
+  if (calc(9) !== Number(digits[9]) || calc(10) !== Number(digits[10])) return null;
+  return digits;
+}
+
+export const CpfSchema = z
+  .string()
+  .trim()
+  .transform((v, ctx) => {
+    if (v === '') return null;
+    const cpf = normalizeCpf(v);
+    if (!cpf) {
+      ctx.addIssue({ code: 'custom', message: 'CPF inválido' });
+      return z.NEVER;
+    }
+    return cpf;
+  });
+
+export const PatientDtoSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  email: z.string(),
+  phone: z.string().nullable(),
+  status: UserStatusSchema,
+  birthDate: IsoDate.nullable(),
+  cpf: z.string().nullable(),
+  notes: z.string().nullable(),
+  consentAt: IsoDateTime.nullable(),
+  avatarUrl: z.string().nullable(),
+  lastLoginAt: IsoDateTime.nullable(),
+  createdAt: IsoDateTime,
+});
+export type PatientDto = z.infer<typeof PatientDtoSchema>;
+
+/** `GET /api/patients?q=&status=&page=&pageSize=` */
+export const PatientListQuerySchema = PaginationQuerySchema.extend({
+  q: z.string().trim().max(100).optional(),
+  status: UserStatusSchema.optional(),
+});
+export type PatientListQuery = z.input<typeof PatientListQuerySchema>;
+
+export const PatientListResponseSchema = paginatedSchema(PatientDtoSchema);
+export type PatientListResponse = z.infer<typeof PatientListResponseSchema>;
+
+/** `POST /api/patients` */
+export const CreatePatientBodySchema = z.object({
+  name: PersonNameSchema,
+  email: EmailSchema,
+  phone: PhoneSchema.nullable().optional(),
+  birthDate: IsoDate.nullable().optional(),
+  cpf: CpfSchema.nullable().optional(),
+  notes: z.string().trim().max(5000).nullable().optional(),
+});
+export type CreatePatientBody = z.input<typeof CreatePatientBodySchema>;
+
+/** `PATCH /api/patients/:id` */
+export const UpdatePatientBodySchema = CreatePatientBodySchema.partial();
+export type UpdatePatientBody = z.input<typeof UpdatePatientBodySchema>;
+
+/** `POST /api/patients/:id/invite` and `POST /api/staff/:id/invite` */
+export const InviteResponseSchema = z.object({
+  inviteUrl: z.string(),
+  /** `https://wa.me/<phone>?text=...` with a ready pt-BR message; null when the user has no phone. */
+  whatsappUrl: z.string().nullable(),
+  expiresAt: IsoDateTime,
+  /** True when the invite was also sent by e-mail (SMTP configured). */
+  emailed: z.boolean(),
+});
+export type InviteResponse = z.infer<typeof InviteResponseSchema>;

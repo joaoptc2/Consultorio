@@ -1,0 +1,47 @@
+# Build context for deploy/Dockerfile (context = repository root).
+# Keep the context small and NEVER send secrets to the Docker daemon.
+
+# VCS / CI / editors
+.git
+.gitignore
+.github
+.vscode
+.idea
+*.swp
+.DS_Store
+
+# Dependencies and build outputs (rebuilt inside the image)
+node_modules
+**/node_modules
+**/dist
+**/coverage
+**/.vite
+**/.turbo
+**/.cache
+**/*.tsbuildinfo
+
+# Secrets and local data
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+deploy/.env
+deploy/backups
+backups
+# Local upload folders (dev). Listed explicitly so source folders named
+# "storage" are never excluded by accident.
+storage
+apps/api/storage
+
+# Logs and test artifacts
+*.log
+**/*.log
+playwright-report
+test-results
+**/playwright-report
+**/test-results
+
+# Documentation and prototype assets are not needed to build the app
+docs
+README.md

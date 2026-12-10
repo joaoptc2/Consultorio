@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Typecheck, testes e build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: jornada
+          POSTGRES_PASSWORD: jornada
+          POSTGRES_DB: jornada_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jornada -d jornada_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      TZ: UTC
+      DATABASE_URL_TEST: postgres://jornada:jornada@localhost:5432/jornada_test
+      DATABASE_URL: postgres://jornada:jornada@localhost:5432/jornada_test
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Instalar pnpm (versão do packageManager)
+        uses: pnpm/action-setup@v4
+
+      - name: Instalar Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Instalar dependências
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Testes
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+  docker:
+    name: Imagem Docker e arquivos de deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: ShellCheck dos scripts de deploy
+        run: shellcheck -x deploy/scripts/*.sh deploy/docker-entrypoint.sh
+
+      - name: Validar docker-compose.yml
+        working-directory: deploy
+        run: |
+          cp .env.example .env
+          sed -i \
+            -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" \
+            -e "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -base64 48)|" \
+            -e "s|^APP_ENCRYPTION_KEY=.*|APP_ENCRYPTION_KEY=$(openssl rand -base64 32)|" \
+            -e "s/^TLS_ASK_TOKEN=.*/TLS_ASK_TOKEN=$(openssl rand -hex 32)/" \
+            .env
+          docker compose config --quiet
+          rm -f .env
+
+      - name: Validar Caddyfile
+        run: |
+          docker run --rm \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -e ACME_EMAIL=ci@example.com \
+            -e PLATFORM_HOST=plataforma.example.com \
+            -e TLS_ASK_TOKEN=ci \
+            -e UPLOAD_MAX_MB=15 \
+            caddy:2 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      - name: Configurar Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build da imagem (sem push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          push: false
+          tags: jornada-app:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

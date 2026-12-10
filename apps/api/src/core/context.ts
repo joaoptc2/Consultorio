@@ -1,0 +1,113 @@
+import type { FastifyBaseLogger } from 'fastify';
+import type { ModuleKey } from '@jornada/shared';
+import type { Env } from '../config/env.js';
+import { type Audit, DbAudit } from './audit/index.js';
+import { TokenService } from './auth/jwt.js';
+import { AuthService } from './auth/service.js';
+import type { Db } from './db/client.js';
+import { EventBus } from './events/bus.js';
+import { DefaultFilesService, type FilesService } from './files/service.js';
+import { type FileStorage, LocalFileStorage } from './files/storage.js';
+import { MemoryJobs } from './jobs/memory.js';
+import type { Jobs } from './jobs/types.js';
+import { type Mailer, createMailer } from './mail/index.js';
+import { ModuleRegistry } from './modules/registry.js';
+import { TenantModuleService } from './modules/state.js';
+import type { ApiModuleDefinition, ModuleContext } from './modules/types.js';
+import { DefaultNotifier, type Notifier } from './notifications/notifier.js';
+import { NoopPushSender, type PushSender } from './notifications/push.js';
+import { createNoopRealtime } from './realtime/recording.js';
+import type { Realtime } from './realtime/types.js';
+import { ServiceRegistry } from './services/registry.js';
+import { TenantResolver } from './tenancy/resolver.js';
+
+/** Core services shared by the HTTP app, CLI scripts and module contexts (`app.core`). */
+export interface CoreContext {
+  env: Env;
+  db: Db;
+  logger: FastifyBaseLogger;
+  registry: ModuleRegistry;
+  modules: TenantModuleService;
+  tenants: TenantResolver;
+  auth: AuthService;
+  events: EventBus;
+  services: ServiceRegistry;
+  jobs: Jobs;
+  realtime: Realtime;
+  notify: Notifier;
+  push: PushSender;
+  files: FilesService;
+  storage: FileStorage;
+  audit: Audit;
+  mail: Mailer;
+}
+
+export interface CreateCoreOptions {
+  env: Env;
+  db: Db;
+  logger: FastifyBaseLogger;
+  modules: readonly ApiModuleDefinition[];
+  /** Default: in-memory (scripts). The server passes PgBossJobs. */
+  jobs?: Jobs;
+  /** Default: NoopPushSender with VAPID_PUBLIC_KEY. */
+  push?: PushSender;
+  /** Default: SMTP when SMTP_URL is set, logging otherwise. */
+  mail?: Mailer;
+  /** Default: LocalFileStorage(STORAGE_DIR). */
+  storage?: FileStorage;
+  /** Default: no-op realtime (the HTTP app attaches Socket.IO). */
+  realtime?: Realtime;
+}
+
+export function createCoreContext(opts: CreateCoreOptions): CoreContext {
+  const { env, db, logger } = opts;
+  const registry = new ModuleRegistry(opts.modules);
+  const storage = opts.storage ?? new LocalFileStorage(env.STORAGE_DIR);
+  const realtime = opts.realtime ?? createNoopRealtime();
+  const push = opts.push ?? new NoopPushSender(env.VAPID_PUBLIC_KEY ?? null);
+  return {
+    env,
+    db,
+    logger,
+    registry,
+    modules: new TenantModuleService(db, registry, logger),
+    tenants: new TenantResolver(db, { defaultTenantSlug: env.DEFAULT_TENANT_SLUG }),
+    auth: new AuthService(db, new TokenService(env.JWT_SECRET)),
+    events: new EventBus(logger),
+    services: new ServiceRegistry(),
+    jobs: opts.jobs ?? new MemoryJobs(),
+    realtime,
+    notify: new DefaultNotifier(db, realtime, push, logger),
+    push,
+    files: new DefaultFilesService(db, storage, { maxBytes: Math.round(env.UPLOAD_MAX_MB * 1024 * 1024) }),
+    storage,
+    audit: new DbAudit(db, logger),
+    mail: opts.mail ?? createMailer(env, logger),
+  };
+}
+
+/** Builds the ModuleContext handed to a module (same core services, logger bound to the module). */
+export function createModuleContext(core: CoreContext, key: ModuleKey): ModuleContext {
+  return {
+    key,
+    db: core.db,
+    env: core.env,
+    logger: core.logger.child({ module: key }),
+    modules: core.modules,
+    events: core.events,
+    services: core.services,
+    jobs: core.jobs,
+    realtime: core.realtime,
+    notify: core.notify,
+    files: core.files,
+    audit: core.audit,
+    mail: core.mail,
+  };
+}
+
+/** Runs every module's `onReady` in dependency order. */
+export async function runModulesOnReady(core: CoreContext): Promise<void> {
+  for (const def of core.registry.ordered) {
+    if (def.onReady) await def.onReady(createModuleContext(core, def.key));
+  }
+}

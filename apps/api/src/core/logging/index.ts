@@ -1,0 +1,83 @@
+import type { FastifyBaseLogger, FastifyServerOptions } from 'fastify';
+import type { Env } from '../../config/env.js';
+
+/** Paths removed from every log line (pino `redact`). */
+export const REDACT_PATHS = [
+  'req.headers.cookie',
+  'req.headers.authorization',
+  'req.headers["x-goog-channel-token"]',
+  'res.headers["set-cookie"]',
+  'password',
+  'newPassword',
+  'currentPassword',
+  'passwordHash',
+  'token',
+  'refreshToken',
+  'accessToken',
+  '*.password',
+  '*.newPassword',
+  '*.currentPassword',
+  '*.passwordHash',
+  '*.token',
+  '*.refreshToken',
+  '*.accessToken',
+  '*.refresh_token',
+  '*.access_token',
+];
+
+/** Masks opaque tokens that travel in URL paths (invites, password reset) before logging. */
+export function redactUrl(url: string | undefined): string | undefined {
+  if (!url) return url;
+  return url
+    .replace(/(\/(?:invite|convite|reset-password|redefinir-senha)\/)[^/?#]+/g, '$1[REDACTED]')
+    .replace(/([?&](?:token|code|state)=)[^&#]+/g, '$1[REDACTED]');
+}
+
+export function buildLoggerOptions(env: Env, override?: boolean | object): FastifyServerOptions['logger'] {
+  if (override === false) return false;
+  const base = {
+    level: env.LOG_LEVEL,
+    redact: { paths: REDACT_PATHS, censor: '[REDACTED]' },
+    serializers: {
+      req(req: { method: string; url: string; hostname?: string; host?: string; ip?: string; id?: string }) {
+        return { id: req.id, method: req.method, url: redactUrl(req.url), host: req.host ?? req.hostname, ip: req.ip };
+      },
+    },
+    ...(typeof override === 'object' ? override : {}),
+  };
+  if (env.NODE_ENV === 'development' && process.stdout.isTTY) {
+    return { ...base, transport: { target: 'pino-pretty', options: { translateTime: 'HH:MM:ss', ignore: 'pid,hostname' } } };
+  }
+  return base;
+}
+
+type LogFn = FastifyBaseLogger['info'];
+const LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal'] as const;
+
+/**
+ * Minimal FastifyBaseLogger for CLI scripts (migrate/seed) that do not create a Fastify instance.
+ */
+export function createConsoleLogger(level: string = 'info', bindings: Record<string, unknown> = {}): FastifyBaseLogger {
+  const threshold = level === 'silent' ? Infinity : Math.max(0, LEVELS.indexOf(level as (typeof LEVELS)[number]));
+  const make =
+    (lvl: (typeof LEVELS)[number]): LogFn =>
+    ((objOrMsg: unknown, ...rest: unknown[]) => {
+      if (LEVELS.indexOf(lvl) < threshold) return;
+      const out = lvl === 'error' || lvl === 'fatal' ? console.error : lvl === 'warn' ? console.warn : console.log;
+      const prefix = Object.keys(bindings).length ? `${JSON.stringify(bindings)} ` : '';
+      if (typeof objOrMsg === 'string') out(`[${lvl}] ${prefix}${objOrMsg}`, ...rest);
+      else out(`[${lvl}] ${prefix}${rest.map(String).join(' ')}`, objOrMsg instanceof Error ? objOrMsg : JSON.stringify(objOrMsg));
+    }) as LogFn;
+  const logger = {
+    level,
+    trace: make('trace'),
+    debug: make('debug'),
+    info: make('info'),
+    warn: make('warn'),
+    error: make('error'),
+    fatal: make('fatal'),
+    silent: (() => {}) as LogFn,
+    child: (b: Record<string, unknown>) => createConsoleLogger(level, { ...bindings, ...b }),
+  };
+  return logger as unknown as FastifyBaseLogger;
+}

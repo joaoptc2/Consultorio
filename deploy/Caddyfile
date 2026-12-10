@@ -1,0 +1,76 @@
+# Jornada — Caddy (proxy reverso + HTTPS automático)
+#
+# - PLATFORM_HOST (painel da plataforma, callbacks OAuth): certificado normal.
+# - Domínios das clínicas: certificado emitido no PRIMEIRO acesso HTTPS (on-demand
+#   TLS), somente se a aplicação confirmar que o domínio pertence a uma clínica.
+# - HTTP -> HTTPS é automático. WebSockets (Socket.IO) passam pelo reverse_proxy
+#   sem configuração extra.
+#
+# Variáveis (vêm do deploy/.env via docker-compose.yml):
+#   ACME_EMAIL, PLATFORM_HOST, TLS_ASK_TOKEN, UPLOAD_MAX_MB
+#
+# Validar:   docker compose exec caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+# Recarregar sem derrubar conexões:
+#            docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+{
+	email {$ACME_EMAIL}
+
+	# The app answers GET /internal/tls-ask?domain=<d> with 200 only for domains
+	# registered in tenant_domains (or PLATFORM_HOST). Caddy appends "domain" and
+	# keeps the "token" query parameter. Use a hex token (URL-safe).
+	on_demand_tls {
+		ask http://app:3000/internal/tls-ask?token={$TLS_ASK_TOKEN}
+	}
+}
+
+(jornada_app) {
+	encode zstd gzip
+
+	# Upload limit = UPLOAD_MAX_MB + ~0.9 MiB for the multipart envelope, so the
+	# API (not the proxy) answers oversize uploads with a proper error message.
+	# UPLOAD_MAX_MB must be an integer (e.g. 15 -> "15.9MiB").
+	request_body {
+		max_size {$UPLOAD_MAX_MB:15}.9MiB
+	}
+
+	# Defaults only ("?"): the API sets its own security headers (helmet, CSP)
+	# and those always win. "-Server" hides the proxy banner.
+	header {
+		-Server
+		?Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		?X-Content-Type-Options "nosniff"
+		?Referrer-Policy "strict-origin-when-cross-origin"
+		?X-Frame-Options "SAMEORIGIN"
+		?Permissions-Policy "camera=(self), microphone=(), geolocation=(), payment=(), usb=()"
+	}
+
+	# Internal endpoints (e.g. the on-demand TLS check) are never public.
+	@internal path /internal /internal/*
+	handle @internal {
+		respond 404
+	}
+
+	handle {
+		reverse_proxy app:3000
+	}
+
+	# Access logs (disabled by default to keep logs small and avoid storing
+	# URLs with invitation tokens). To enable, uncomment:
+	# log {
+	# 	output stdout
+	# 	format console
+	# }
+}
+
+# Platform host: regular managed certificate.
+{$PLATFORM_HOST} {
+	import jornada_app
+}
+
+# Any other host (clinic domains): on-demand certificate, validated by "ask".
+https:// {
+	tls {
+		on_demand
+	}
+	import jornada_app
+}

@@ -1,0 +1,102 @@
+import { z } from 'zod';
+import { PermissionSchema, RoleSchema } from '../roles.js';
+import { EmailSchema, IsoDateTime, PasswordSchema, PersonNameSchema, PhoneSchema } from './common.js';
+import { TenantPublicSchema } from './tenant.js';
+
+export const LoginBodySchema = z.object({
+  email: EmailSchema,
+  password: z.string().min(1, 'Informe a senha').max(200),
+});
+export type LoginBody = z.infer<typeof LoginBodySchema>;
+
+/** Logged-in tenant user as returned by the API. */
+export const AuthUserDtoSchema = z.object({
+  id: z.uuid(),
+  tenantId: z.uuid(),
+  role: RoleSchema,
+  name: z.string(),
+  email: z.string(),
+  phone: z.string().nullable(),
+  jobTitle: z.string().nullable(),
+  avatarUrl: z.string().nullable(),
+  isProfessional: z.boolean(),
+  color: z.string().nullable(),
+});
+export type AuthUserDto = z.infer<typeof AuthUserDtoSchema>;
+
+/** `GET /api/auth/me`, `GET /api/me`, and the response of login / invite accept. */
+export const MeResponseSchema = z.object({
+  user: AuthUserDtoSchema,
+  permissions: z.array(PermissionSchema),
+  tenant: TenantPublicSchema,
+});
+export type MeResponse = z.infer<typeof MeResponseSchema>;
+
+/** `GET /api/auth/invite/:token` */
+export const InviteViewSchema = z.object({
+  name: z.string(),
+  email: z.string(),
+  role: RoleSchema,
+  tenantName: z.string(),
+  expiresAt: IsoDateTime,
+  /** Patients must accept the terms/privacy policy (LGPD) when creating the password. */
+  requiresConsent: z.boolean(),
+});
+export type InviteView = z.infer<typeof InviteViewSchema>;
+
+/** `POST /api/auth/invite/:token/accept` */
+export const AcceptInviteBodySchema = z.object({
+  password: PasswordSchema,
+  acceptTerms: z.boolean().optional(),
+});
+export type AcceptInviteBody = z.infer<typeof AcceptInviteBodySchema>;
+
+/** `POST /api/auth/forgot-password` */
+export const ForgotPasswordBodySchema = z.object({ email: EmailSchema });
+export type ForgotPasswordBody = z.infer<typeof ForgotPasswordBodySchema>;
+
+/** `GET /api/auth/reset-password/:token` */
+export const ResetTokenViewSchema = z.object({
+  name: z.string(),
+  email: z.string(),
+  expiresAt: IsoDateTime,
+});
+export type ResetTokenView = z.infer<typeof ResetTokenViewSchema>;
+
+/** `POST /api/auth/reset-password` */
+export const ResetPasswordBodySchema = z.object({
+  token: z.string().min(10).max(200),
+  password: PasswordSchema,
+});
+export type ResetPasswordBody = z.infer<typeof ResetPasswordBodySchema>;
+
+/** `PATCH /api/me` */
+export const UpdateProfileBodySchema = z.object({
+  name: PersonNameSchema.optional(),
+  phone: PhoneSchema.nullable().optional(),
+  avatarFileId: z.uuid().nullable().optional(),
+});
+export type UpdateProfileBody = z.input<typeof UpdateProfileBodySchema>;
+
+/** `POST /api/me/password` */
+export const ChangePasswordBodySchema = z.object({
+  currentPassword: z.string().min(1).max(200),
+  newPassword: PasswordSchema,
+});
+export type ChangePasswordBody = z.infer<typeof ChangePasswordBodySchema>;
+
+// ---------------------------------------------------------------- platform admin
+
+export const PlatformLoginBodySchema = LoginBodySchema;
+export type PlatformLoginBody = LoginBody;
+
+export const PlatformAdminDtoSchema = z.object({
+  id: z.uuid(),
+  email: z.string(),
+  name: z.string(),
+});
+export type PlatformAdminDto = z.infer<typeof PlatformAdminDtoSchema>;
+
+/** `GET /api/platform/auth/me` and platform login response. */
+export const PlatformMeResponseSchema = z.object({ admin: PlatformAdminDtoSchema });
+export type PlatformMeResponse = z.infer<typeof PlatformMeResponseSchema>;

@@ -1,0 +1,106 @@
+# Jornada — produção (VPS Hostinger: Ubuntu 24.04 + Docker Compose)
+#
+# Uso (a partir da pasta deploy/, onde ficam este arquivo e o .env):
+#   cp .env.example .env        # preencha os valores (veja docs/DEPLOY-HOSTINGER.md)
+#   docker compose build app
+#   docker compose up -d
+#   docker compose ps
+#
+# Ou use os scripts em deploy/scripts/ (deploy.sh, backup.sh, restore.sh, logs.sh...).
+#
+# Serviços:
+#   db     PostgreSQL 16 — dados em volume, NÃO exposto à internet
+#   app    API + webapp (porta 3000 só na rede interna do Docker)
+#   caddy  proxy reverso com HTTPS automático (Let's Encrypt), inclusive para os
+#          domínios das clínicas via on-demand TLS
+#
+# Backups (opcional, recomendado): deploy/scripts/backup.sh faz pg_dump do serviço
+# "db" e um .tar.gz do volume "storage". Agende no cron do servidor, por exemplo:
+#   30 3 * * * /home/deploy/jornada/deploy/scripts/backup.sh >> /home/deploy/backup.log 2>&1
+# Restauração: deploy/scripts/restore.sh --db <arquivo.sql.gz> [--storage <arquivo.tar.gz>]
+
+name: jornada
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-jornada}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD em deploy/.env}
+      POSTGRES_DB: ${POSTGRES_DB:-jornada}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    shm_size: 256mb
+    stop_grace_period: 30s
+    logging: *default-logging
+    # Sem "ports": o Postgres só é acessível pelos outros serviços.
+
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: jornada-app:latest
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env
+    environment:
+      # Valores fixos da topologia Docker (sobrescrevem o .env de propósito).
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+      STORAGE_DIR: /data/storage
+      WEB_DIST_DIR: /app/apps/web/dist
+      API_ROOT: /app/apps/api
+      # Montada a partir de POSTGRES_*; defina DATABASE_URL no .env só para usar um banco externo.
+      DATABASE_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-jornada}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-jornada}}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - storage:/data/storage
+    expose:
+      - "3000"
+    stop_grace_period: 30s
+    logging: *default-logging
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_started
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      # Só o necessário para o Caddyfile (o Caddy não recebe os segredos da aplicação).
+      ACME_EMAIL: ${ACME_EMAIL:?defina ACME_EMAIL em deploy/.env}
+      PLATFORM_HOST: ${PLATFORM_HOST:?defina PLATFORM_HOST em deploy/.env}
+      TLS_ASK_TOKEN: ${TLS_ASK_TOKEN:-}
+      UPLOAD_MAX_MB: ${UPLOAD_MAX_MB:-15}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging: *default-logging
+
+volumes:
+  pgdata:
+  storage:
+  caddy_data: # certificados TLS — não apague (limites de emissão do Let's Encrypt)
+  caddy_config:
