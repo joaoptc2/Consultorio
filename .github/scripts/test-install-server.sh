@@ -77,6 +77,7 @@ run_installer() {
 
 # Execução 1: padrão (senha continua ativa) — o resumo final precisa avisar.
 # Execuções 2 e 3: DISABLE_SSH_PASSWORD=1 (e o script é idempotente).
+swap_created=0
 for round in 1 2 3; do
   disable=1
   if [ "$round" = 1 ]; then disable=0; fi
@@ -88,6 +89,11 @@ for round in 1 2 3; do
     fail "execução $round falhou; últimas linhas:"
     tail -n 30 "$log_file" >&2
   fi
+  # The container shares the host kernel: /proc/meminfo and /proc/swaps show the HOST's swap
+  # (CI runners have one), so the script's own report says which branch it took.
+  if grep -q 'Swap de .* MB ativo' "$log_file"; then swap_created=1; fi
+  swap_line="$(grep -E 'nada a fazer|Swap de .* MB ativo|Swap não criado|Não foi possível ativar o swap' "$log_file" | tail -n 1 || true)"
+  [ -n "$swap_line" ] && echo "  swap: ${swap_line#*] }"
   if [ "$disable" = 1 ]; then
     if grep -q 'Login SSH por senha desativado' "$log_file"; then
       pass "execução $round informa que o login por senha foi desativado"
@@ -125,10 +131,13 @@ expect "chave do root copiada uma única vez para o deploy" \
   'test "$(grep -c . /home/deploy/.ssh/authorized_keys)" = 1 && test "$(stat -c %a /home/deploy/.ssh/authorized_keys)" = 600'
 expect "pasta de backups do deploy" 'test "$(stat -c %U:%a /var/backups/jornada)" = "deploy:700"'
 expect "fuso horário America/Sao_Paulo" 'test "$(readlink /etc/localtime)" = /usr/share/zoneinfo/America/Sao_Paulo'
-# The fstab entry may only exist when swapon worked (containers usually cannot swapon).
-expect "swap no fstab somente se ativado" '
-  if swapon --show=NAME --noheadings | grep -qx /swapfile; then grep -qE "^/swapfile[[:space:]]" /etc/fstab
-  else ! grep -qE "^/swapfile[[:space:]]" /etc/fstab; fi'
+# The fstab entry may only exist when swapon worked (containers usually cannot swapon), and only
+# once after three runs. Not read from `swapon --show`: inside a container it lists the host's swap.
+if [ "$swap_created" = 1 ]; then
+  expect "swap ativado e registrado uma única vez no fstab" 'test "$(grep -cE "^/swapfile[[:space:]]" /etc/fstab)" = 1'
+else
+  expect "swap não ativado: nada no fstab" '! grep -qE "^/swapfile[[:space:]]" /etc/fstab'
+fi
 
 if [ "$failures" -gt 0 ]; then
   printf '\n%s verificação(ões) falharam.\n' "$failures" >&2

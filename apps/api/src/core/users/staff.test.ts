@@ -18,7 +18,9 @@ describe('/api/staff (RBAC)', () => {
     await t.factory.admin(tenant, { name: 'Alice Admin' });
     const staff = await t.factory.staff(tenant, { name: 'Bruna Atendimento' });
     await t.factory.doctor(tenant, { name: 'Dr. Carlos', color: '#C8A27A' });
-    await t.factory.doctor(tenant, { name: 'Dra. Dora', status: 'disabled' });
+    // Names that sort the same under every collation (C locally, en_US.utf8 in CI/production, which
+    // ignores punctuation: "Dra. X" would come before "Dr. Carlos" there).
+    await t.factory.doctor(tenant, { name: 'Dr. Davi', status: 'disabled' });
     await t.factory.patient(tenant, { name: 'Paciente' });
     await t.factory.staff(other, { name: 'Outra Clínica' });
     const headers = await t.login(staff);
@@ -31,7 +33,7 @@ describe('/api/staff (RBAC)', () => {
     expect(pros.json().items).toEqual([expect.objectContaining({ name: 'Dr. Carlos', role: 'doctor', isProfessional: true, color: '#C8A27A' })]);
 
     const withDisabled = await t.app.inject({ method: 'GET', url: '/api/staff?includeDisabled=true&professional=true', headers });
-    expect(withDisabled.json().items.map((s: { name: string }) => s.name)).toEqual(['Dr. Carlos', 'Dra. Dora']);
+    expect(withDisabled.json().items.map((s: { name: string }) => s.name)).toEqual(['Dr. Carlos', 'Dr. Davi']);
   });
 
   it('patients cannot read the team list', async () => {
