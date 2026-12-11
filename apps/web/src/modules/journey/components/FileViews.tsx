@@ -104,7 +104,7 @@ export function FilePreview({ files, className }: { files: JourneyFileDto[]; cla
                   aria-pressed={active}
                   aria-label={file.originalName}
                   className={cn(
-                    'flex size-16 items-center justify-center overflow-hidden rounded-[0.75rem] border-2 bg-surface-muted text-text-muted transition-colors',
+                    'flex size-16 items-center justify-center overflow-hidden rounded-[min(0.75rem,var(--jr-radius-input))] border-2 bg-surface-muted text-text-muted transition-colors',
                     active ? 'border-primary' : 'border-transparent hover:border-border',
                   )}
                 >

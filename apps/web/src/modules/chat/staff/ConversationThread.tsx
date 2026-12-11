@@ -53,7 +53,7 @@ export function replyAsLabel(user: { name: string; jobTitle: string | null; role
 
 function MenuItem({ icon: Icon, children, onSelect, asChild }: { icon: LucideIcon; children: ReactNode; onSelect?: () => void; asChild?: boolean }) {
   const classes =
-    'flex min-h-10 cursor-pointer select-none items-center gap-2.5 rounded-[0.6rem] px-3 text-sm font-medium text-text outline-none data-[highlighted]:bg-surface-muted';
+    'flex min-h-10 cursor-pointer select-none items-center gap-2.5 rounded-[min(0.6rem,var(--jr-radius-input))] px-3 text-sm font-medium text-text outline-none data-[highlighted]:bg-surface-muted';
   if (asChild) {
     return (
       <RadixMenu.Item asChild className={classes}>
@@ -148,7 +148,7 @@ export function ConversationThread({ conversation, variant, backTo, onShowPatien
     <RadixMenu.Root modal={false}>
       <RadixMenu.Trigger
         className={cn(
-          'flex size-10 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted hover:text-text data-[state=open]:bg-surface-muted',
+          'flex size-10 shrink-0 items-center justify-center rounded-control text-text-muted hover:bg-surface-muted hover:text-text data-[state=open]:bg-surface-muted',
           menuInInbox && 'xl:hidden',
         )}
         aria-label={t('chat.thread.actions')}
@@ -207,7 +207,7 @@ export function ConversationThread({ conversation, variant, backTo, onShowPatien
         {backTo ? (
           <Link
             to={backTo}
-            className="-ml-1 flex size-10 shrink-0 items-center justify-center rounded-full text-text hover:bg-surface-muted md:hidden"
+            className="-ml-1 flex size-10 shrink-0 items-center justify-center rounded-control text-text hover:bg-surface-muted md:hidden"
             aria-label={t('chat.thread.back')}
           >
             <ChevronLeft className="size-6" aria-hidden="true" />
@@ -223,7 +223,7 @@ export function ConversationThread({ conversation, variant, backTo, onShowPatien
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {closed ? (
-            <span className="inline-flex h-5 items-center rounded-full border border-border px-2 text-[0.625rem] font-bold text-text-muted">
+            <span className="inline-flex h-5 items-center rounded-control border border-border px-2 text-[0.625rem] font-bold text-text-muted">
               {t('chat.inbox.closedTag')}
             </span>
           ) : null}

@@ -162,7 +162,7 @@ export const journeyMessages: Record<string, string> = {
   // ---------------------------------------------------------------------------- dashboard
   'journey.stats.pendingExams.label': 'Exames pendentes',
   'journey.stats.pendingExams.hint': 'Pacientes com cirurgia em até {days} dias',
-  'journey.stats.surgeries.label': 'Cirurgias na próxima semana',
+  'journey.stats.surgeries.label': 'Cirurgias nos próximos 7 dias',
   'journey.stats.surgeries.today.one': '{count} hoje',
   'journey.stats.surgeries.today.other': '{count} hoje',
   'journey.stats.error': 'Não foi possível carregar',

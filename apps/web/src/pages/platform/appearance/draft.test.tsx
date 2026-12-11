@@ -113,10 +113,25 @@ describe('appearance draft logic', () => {
   it('contrast ratio follows WCAG and flags weak pairs', () => {
     expect(contrastRatio('#000000', '#FFFFFF')).toBe(21);
     expect(contrastRatio('#FFF', '#FFFFFF')).toBe(1);
-    expect(contrastRatio('hsl(0 0% 0%)', '#FFFFFF')).toBeNull();
+    expect(contrastRatio('hsl(0 0% 0%)', '#FFFFFF')).toBe(21);
+    expect(contrastRatio('not-a-color', '#FFFFFF')).toBeNull();
     expect(contrastWarnings(defaultTheme.colors)).toEqual([]);
     const weak = contrastWarnings({ ...defaultTheme.colors, primaryFg: '#3A3F3D', accentFg: '#E0A080' });
     expect(weak.map((w) => `${w.fg}/${w.bg}/${w.min}`)).toEqual(['primaryFg/primary/4.5', 'accentFg/accent/3']);
+  });
+
+  it('warns about agenda event texts derived with color-mix on a dark base with light event colors', () => {
+    // “Noir”: dark base, default (light) event backgrounds — consult 2.01:1, return 1.44:1.
+    const noir = { ...defaultTheme.colors, bg: '#0E0F12', surface: '#17191D', text: '#F2EEE6', textMuted: '#A9A49B' };
+    const warnings = contrastWarnings(noir);
+    const consult = warnings.find((w) => w.fg === 'eventConsultText');
+    const ret = warnings.find((w) => w.fg === 'eventReturnText');
+    expect(consult).toMatchObject({ bg: 'eventConsult', min: 4.5 });
+    expect(consult!.ratio).toBeCloseTo(2.01, 1);
+    expect(ret).toMatchObject({ bg: 'eventReturn' });
+    expect(ret!.ratio).toBeCloseTo(1.44, 1);
+    // Every preset (dark one included) keeps the derived texts readable.
+    for (const preset of THEME_PRESETS) expect(contrastWarnings(preset.look.colors).filter((w) => w.fg.startsWith('event'))).toEqual([]);
   });
 
   it('editable texts: web + module keys + server texts, without platform/boot keys', () => {

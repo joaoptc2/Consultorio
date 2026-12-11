@@ -62,8 +62,10 @@
   white-space: nowrap;
 }
 
-/* Caps, letter-spaced section label (“PROCEDIMENTO”, “PRÓXIMOS COMPROMISSOS”). */
+/* Eyebrow role: caps, letter-spaced label (“PROCEDIMENTO”, “PRÓXIMOS COMPROMISSOS”). Always the
+   text font, even when rendered as a heading tag (SectionLabel as="h2"). */
 @utility eyebrow {
+  font-family: var(--jr-font-sans);
   font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.22em;
@@ -113,6 +115,8 @@
   }
 
   html {
+    /* light | dark from the theme background: native controls (radios, time pickers, scrollbars). */
+    color-scheme: var(--jr-color-scheme, light);
     font-size: var(--jr-base-size, 16px);
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
@@ -130,6 +134,8 @@
     text-rendering: optimizeLegibility;
   }
 
+  /* Title role default: every h1-h4 is a title (page, section, card) in the heading font. Do not
+     override it per module with font-sans; use the `eyebrow` utility (SectionLabel) for caps labels. */
   h1,
   h2,
   h3,

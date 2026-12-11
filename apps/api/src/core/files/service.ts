@@ -6,7 +6,7 @@ import type { AuthUser } from '../auth/types.js';
 import type { Db } from '../db/client.js';
 import { type FileRow, files } from '../db/schema.js';
 import { AppError, Errors } from '../http/errors.js';
-import { extensionForMime, sanitizeFileName, sniffMime } from './mime.js';
+import { extensionForMime, fileNameForMime, sniffMime } from './mime.js';
 import type { FileStorage } from './storage.js';
 
 export interface SaveFileInput {
@@ -140,7 +140,7 @@ export class DefaultFilesService implements FilesService {
           patientId: input.patientId ?? null,
           purpose: input.purpose,
           storageKey,
-          originalName: sanitizeFileName(input.originalName, `arquivo${extensionForMime(mime!)}`),
+          originalName: fileNameForMime(input.originalName, mime!),
           mime: mime!,
           size,
           sha256: sha,

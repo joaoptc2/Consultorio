@@ -5,15 +5,23 @@ import { isStaffRole } from '@jornada/shared';
 import { type ConnectionHandler, type Realtime, type RealtimeUser, rooms } from './types.js';
 
 export type SocketAuthenticator = (req: IncomingMessage) => Promise<RealtimeUser | null>;
+/** Given the sessions of the connected sockets, returns those that are still valid. */
+export type SessionValidator = (sessionIds: string[]) => Promise<Set<string>>;
 
 /**
  * Socket.IO server on the same HTTP server (`/socket.io`). The handshake is authenticated by the
- * `jr_at` cookie + Host (tenant). Sockets join `t:<tenant>:u:<user>` and, for staff,
- * `t:<tenant>:staff`. Cross-origin handshakes are rejected.
+ * `jr_at` cookie + Host (tenant). Sockets join `t:<tenant>:u:<user>`, `t:<tenant>:s:<session>` and,
+ * for staff, `t:<tenant>:staff`. Cross-origin handshakes are rejected.
+ *
+ * Revocation: the core closes the sockets of a session/user/tenant as soon as it is revoked
+ * (logout, disabled account, password change/reset, suspended clinic) and, as a safety net,
+ * `startRevalidation` re-checks every connected session periodically (revoked or expired session,
+ * inactive user or tenant → socket closed).
  */
 export class SocketRealtime implements Realtime {
   private io: Server | null = null;
   private readonly handlers: ConnectionHandler[] = [];
+  private revalidateTimer: NodeJS.Timeout | null = null;
 
   constructor(private readonly logger: FastifyBaseLogger) {}
 
@@ -58,6 +66,7 @@ export class SocketRealtime implements Realtime {
     io.on('connection', (socket: Socket) => {
       const user = socket.data.user as RealtimeUser;
       void socket.join(rooms.user(user.tenantId, user.id));
+      if (user.sessionId) void socket.join(rooms.session(user.tenantId, user.sessionId));
       if (isStaffRole(user.role)) void socket.join(rooms.staff(user.tenantId));
       for (const handler of this.handlers) {
         Promise.resolve(handler(socket, user)).catch((err: unknown) =>
@@ -90,7 +99,54 @@ export class SocketRealtime implements Realtime {
     this.io?.in(rooms.user(tenantId, userId)).disconnectSockets(true);
   }
 
+  disconnectSession(tenantId: string, sessionId: string): void {
+    this.io?.in(rooms.session(tenantId, sessionId)).disconnectSockets(true);
+  }
+
+  disconnectTenant(tenantId: string): void {
+    if (!this.io) return;
+    for (const socket of this.io.of('/').sockets.values()) {
+      if ((socket.data.user as RealtimeUser | undefined)?.tenantId === tenantId) socket.disconnect(true);
+    }
+  }
+
+  /**
+   * Periodically re-validates the session of every connected socket and closes the sockets whose
+   * session is no longer valid (safety net for revocations that did not go through the core, e.g.
+   * a session expiring or a change made by another process).
+   */
+  startRevalidation(intervalMs: number, validate: SessionValidator): void {
+    this.stopRevalidation();
+    this.revalidateTimer = setInterval(() => {
+      void this.revalidate(validate).catch((err: unknown) => this.logger.warn({ err }, 'socket revalidation failed'));
+    }, intervalMs);
+    this.revalidateTimer.unref();
+  }
+
+  stopRevalidation(): void {
+    if (this.revalidateTimer) clearInterval(this.revalidateTimer);
+    this.revalidateTimer = null;
+  }
+
+  /** One revalidation pass (exposed for tests). Returns how many sockets were closed. */
+  async revalidate(validate: SessionValidator): Promise<number> {
+    if (!this.io) return 0;
+    const sockets = [...this.io.of('/').sockets.values()];
+    const ids = [...new Set(sockets.map((s) => (s.data.user as RealtimeUser | undefined)?.sessionId).filter((id): id is string => Boolean(id)))];
+    const valid = ids.length > 0 ? await validate(ids) : new Set<string>();
+    let closed = 0;
+    for (const socket of sockets) {
+      const sid = (socket.data.user as RealtimeUser | undefined)?.sessionId;
+      if (!sid || !valid.has(sid)) {
+        socket.disconnect(true);
+        closed += 1;
+      }
+    }
+    return closed;
+  }
+
   async close(): Promise<void> {
+    this.stopRevalidation();
     const io = this.io;
     this.io = null;
     if (io) {

@@ -30,6 +30,8 @@ export const PERMISSIONS = [
   'patients.write',
   'patients.invite',
   'patients.disable',
+  /** LGPD: export a patient's data, anonymize, answer data-subject requests (clinic admin). */
+  'patients.privacy',
   'staff.read',
   'staff.write',
   'clinic.settings.manage',
@@ -74,6 +76,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   admin: [
     ...TEAM_COMMON,
     'patients.disable',
+    'patients.privacy',
     'staff.write',
     'clinic.settings.manage',
     'audit.read',

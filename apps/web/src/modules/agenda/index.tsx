@@ -62,7 +62,14 @@ export const agendaWebModule = defineWebModule({
     dashboardPanels: [{ id: 'agenda.today', order: 10, area: 'side', Component: TodayPanel }],
     patientTabs: [{ id: PATIENT_TAB_ID, label: 'agenda.patientTab', order: 30, Component: PatientAgendaTab }],
     settings: [
-      { id: 'agenda.settings', label: 'agenda.settings.nav', order: 30, path: AGENDA_SETTINGS_PATH.replace('/painel/configuracoes/', ''), Component: AgendaSettingsPage },
+      {
+        id: 'agenda.settings',
+        label: 'agenda.settings.nav',
+        order: 30,
+        path: AGENDA_SETTINGS_PATH.replace('/painel/configuracoes/', ''),
+        Component: AgendaSettingsPage,
+        editsModuleSettings: true,
+      },
     ],
   },
   platform: { settingsPanel: PlatformSettingsPanel },

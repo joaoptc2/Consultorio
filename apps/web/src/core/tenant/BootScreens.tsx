@@ -1,4 +1,5 @@
 import { CircleAlert, SearchX, WifiOff } from 'lucide-react';
+import { useEffect } from 'react';
 import { coreT } from '../i18n/translator';
 import type { BootFailureReason } from './bootstrap';
 
@@ -18,7 +19,14 @@ export function BootLoading() {
   );
 }
 
+/** Retryable failure (network / server): also retried automatically when the connection comes back. */
 export function BootError({ reason, onRetry }: { reason: BootFailureReason; onRetry?: () => void }) {
+  const retryable = reason !== 'tenant-not-found' && reason !== 'tenant-suspended';
+  useEffect(() => {
+    if (!retryable || !onRetry) return;
+    window.addEventListener('online', onRetry);
+    return () => window.removeEventListener('online', onRetry);
+  }, [retryable, onRetry]);
   const content =
     reason === 'tenant-not-found'
       ? { Icon: SearchX, title: coreT('boot.tenantNotFound.title'), description: coreT('boot.tenantNotFound.description'), retry: false }
@@ -38,7 +46,7 @@ export function BootError({ reason, onRetry }: { reason: BootFailureReason; onRe
           <button
             type="button"
             onClick={onRetry}
-            className="mt-6 inline-flex h-11 items-center rounded-full bg-primary px-6 text-sm font-semibold text-primary-fg"
+            className="mt-6 inline-flex h-11 items-center rounded-control bg-primary px-6 text-sm font-semibold text-primary-fg"
           >
             {coreT('common.retry')}
           </button>

@@ -30,6 +30,7 @@ import {
 } from '@/core/ui';
 import { type FieldErrors, apiFieldErrors } from '../common/forms';
 import { InviteLinkPanel, UserStatusBadge } from '../common/InviteLinkPanel';
+import { PrivacyCard } from './patients/PrivacyCard';
 import { type PatientField, PatientFields, type PatientFormState, patientToForm, validatePatientForm } from './patients/PatientForm';
 import { useInvitePatient, usePatient, useSetPatientEnabled, useUpdatePatient } from './queries';
 
@@ -108,7 +109,7 @@ function PatientRecord({ patient }: { patient: PatientDto }) {
       <header className="flex flex-col gap-3">
         <Link
           to="/painel/pacientes"
-          className="-ml-2 inline-flex h-9 w-fit items-center gap-1 rounded-full pl-1 pr-3 text-sm font-semibold text-text-muted hover:bg-surface-muted hover:text-text"
+          className="-ml-2 inline-flex h-9 w-fit items-center gap-1 rounded-control pl-1 pr-3 text-sm font-semibold text-text-muted hover:bg-surface-muted hover:text-text"
         >
           <ChevronLeft className="size-[1.125rem]" aria-hidden="true" />
           {t('staff.patients.title')}
@@ -172,6 +173,7 @@ function PatientRecord({ patient }: { patient: PatientDto }) {
             </Card>
           ) : null}
           <AccessCard patient={patient} />
+          <PrivacyCard patient={patient} />
         </aside>
       </div>
     </div>

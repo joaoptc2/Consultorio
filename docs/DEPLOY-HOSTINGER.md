@@ -277,6 +277,12 @@ O mínimo para o primeiro deploy:
 Push, e-mail e Google Agenda são opcionais e podem ser configurados depois (seções abaixo). Cada
 variável está explicada em comentários dentro do próprio arquivo.
 
+> **Mudou o `deploy/.env` depois?** Aplique sempre com `./deploy/scripts/deploy.sh --no-pull` (na
+> pasta `~/jornada`), não com um `docker compose up -d` direto: o script confere o arquivo **antes**
+> de recriar os containers. Um valor inválido (ex.: `UPLOAD_MAX_MB=15.5`) impediria o Caddy ou a
+> aplicação de subir e tiraria todas as clínicas do ar. Para só conferir, sem mexer nos containers:
+> `./deploy/scripts/deploy.sh --check`.
+
 > **Guarde uma cópia do `deploy/.env` em um gerenciador de senhas.** Sem o `APP_ENCRYPTION_KEY`
 > original, as conexões com o Google Agenda precisam ser refeitas; sem o `POSTGRES_PASSWORD`, um
 > backup restaurado em outro servidor precisa de ajustes.
@@ -360,9 +366,9 @@ Web Push, que precisa de um par de chaves **VAPID** — gerado **uma única vez*
    VAPID_PRIVATE_KEY=xyz...
    VAPID_SUBJECT=mailto:voce@seudominio.com.br
    ```
-3. Aplique:
+3. Aplique (o script confere o `.env` antes de recriar os containers):
    ```bash
-   cd ~/jornada/deploy && docker compose up -d
+   cd ~/jornada && ./deploy/scripts/deploy.sh --no-pull
    ```
 
 > **Não troque as chaves depois** que os pacientes ativarem as notificações: as inscrições
@@ -405,7 +411,7 @@ link do convite para você enviar pelo WhatsApp.
    ```bash
    python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' 'Minha$enha#2025'
    ```
-4. Aplique: `cd ~/jornada/deploy && docker compose up -d`. Teste convidando alguém da equipe.
+4. Aplique: `cd ~/jornada && ./deploy/scripts/deploy.sh --no-pull`. Teste convidando alguém da equipe.
 
 ### Outras opções
 
@@ -478,10 +484,11 @@ GOOGLE_CLIENT_SECRET=GOCSPX-...
 GOOGLE_OAUTH_REDIRECT_URL=https://plataforma.seudominio.com.br/api/m/agenda/public/google/callback
 ```
 
-O `GOOGLE_OAUTH_REDIRECT_URL` precisa ser **idêntico** ao cadastrado no Google. Aplique:
+O `GOOGLE_OAUTH_REDIRECT_URL` precisa ser **idêntico** ao cadastrado no Google. Aplique (o script
+também confere o endereço de retorno):
 
 ```bash
-cd ~/jornada/deploy && docker compose up -d
+cd ~/jornada && ./deploy/scripts/deploy.sh --no-pull
 ```
 
 ### 5. Conectar as agendas (por clínica)
@@ -684,7 +691,7 @@ cd ~/jornada/deploy && docker compose ps
 ```
 
 - `Invalid environment: ...` → corrija o `deploy/.env` conforme a mensagem e rode
-  `docker compose up -d`.
+  `cd ~/jornada && ./deploy/scripts/deploy.sh --no-pull`.
 - erro nas migrações / banco → veja `./deploy/scripts/logs.sh db`; confira se o `db` está
   `(healthy)`.
 - o container reinicia sem parar após uma atualização → volte para a versão anterior (seção
@@ -739,9 +746,18 @@ Docker Hub e rode `docker login` no servidor.
 
 ### Upload de arquivo falha (arquivo grande)
 
-O limite é `UPLOAD_MAX_MB` (padrão 15 MB). Para aumentar, altere no `deploy/.env` (número inteiro)
-e rode `cd ~/jornada/deploy && docker compose up -d` — a aplicação e o Caddy passam a usar o novo
-limite.
+O limite é `UPLOAD_MAX_MB` (padrão 15 MB). Para aumentar, altere no `deploy/.env` — **número
+inteiro de 1 a 200, sem casas decimais**: o Caddy soma uma folga ao valor (`15` vira `15.9MiB`) e
+`15.5` o impediria de subir, tirando todas as clínicas do ar. Aplique com:
+
+```bash
+cd ~/jornada && ./deploy/scripts/deploy.sh --no-pull
+```
+
+O script recusa um valor inválido antes de recriar os containers; com um valor válido, a aplicação
+e o Caddy passam a usar o novo limite. Se o Caddy já estiver parado com
+`parsing max_size: ... invalid syntax` nos logs (`./deploy/scripts/logs.sh caddy`), corrija o
+valor e rode o mesmo comando.
 
 ### Disco cheio
 
@@ -813,7 +829,8 @@ Dicas:
 | Restaurar | `./deploy/scripts/restore.sh --db <arquivo> [--storage <arquivo>]` |
 | Criar admin da plataforma | `./deploy/scripts/create-platform-admin.sh` |
 | Gerar chaves VAPID | `cd deploy && docker compose run --rm --no-deps app node dist/scripts/generate-vapid.js` |
-| Aplicar mudança no `.env` | `cd deploy && docker compose up -d` |
+| Aplicar mudança no `.env` | `./deploy/scripts/deploy.sh --no-pull` (confere o `.env` antes de recriar os containers) |
+| Só conferir o `.env` | `./deploy/scripts/deploy.sh --check` |
 | Reiniciar a aplicação | `cd deploy && docker compose restart app` |
 | Parar tudo | `cd deploy && docker compose down` (os dados ficam nos volumes) |
 | Shell no container da aplicação | `cd deploy && docker compose exec app sh` |

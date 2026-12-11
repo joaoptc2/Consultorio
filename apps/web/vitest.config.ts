@@ -15,7 +15,8 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
-    css: false,
+    // Only the theme stylesheet is read (as ?raw) by token-coverage tests; other CSS is skipped.
+    css: { include: [/\/src\/index\.css/] },
     restoreMocks: true,
     unstubGlobals: true,
   },

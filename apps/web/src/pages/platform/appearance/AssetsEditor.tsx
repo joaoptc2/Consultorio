@@ -70,7 +70,7 @@ function UploadCard({
         <p className="mt-0.5 text-[0.8125rem] text-text-muted">{t(`platform.assets.${kind}.hint`, { min: ICON_SOURCE_MIN_SIZE })}</p>
       </div>
       <div
-        className="flex h-28 items-center justify-center overflow-hidden rounded-[0.75rem] border border-dashed border-border p-3"
+        className="flex h-28 items-center justify-center overflow-hidden rounded-[min(0.75rem,var(--jr-radius-input))] border border-dashed border-border p-3"
         // Preview on the clinic's own backgrounds (draft colors, user data).
         style={{ background: dark ? theme.colors.sidebarBg : theme.colors.bg, color: dark ? theme.colors.sidebarFg : theme.colors.text }}
       >

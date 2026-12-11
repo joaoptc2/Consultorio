@@ -188,7 +188,7 @@ export function UploadSheet({ open, onOpenChange, title, description, purpose, p
           <ul className="flex flex-col gap-2" aria-label={t('journey.upload.selected')}>
             {picked.map((p) => (
               <li key={p.key} className="flex items-center gap-3 rounded-input border border-border bg-surface p-2 pr-1">
-                <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-[0.6rem] bg-surface-muted text-text-muted">
+                <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-[min(0.6rem,var(--jr-radius-input))] bg-surface-muted text-text-muted">
                   {p.preview ? <img src={p.preview} alt="" className="size-full object-cover" /> : <FileText className="size-5" aria-hidden="true" />}
                 </span>
                 <span className="min-w-0 flex-1">

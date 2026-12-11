@@ -13,7 +13,10 @@ import type {
   AgendaExternalEventListResponse,
   AgendaGoogleCalendarListResponse,
   AgendaGoogleConnectResponse,
+  AgendaGoogleFinishBody,
+  AgendaGoogleFinishResponse,
   AgendaGoogleLinksBody,
+  AgendaGooglePrivacyBody,
   AgendaGoogleStatusDto,
   AgendaGoogleSyncNowResponse,
   AgendaLocationCreateBody,
@@ -465,6 +468,25 @@ export function useGoogleCalendarsFor(connectionIds: readonly string[]) {
 export function useGoogleConnect() {
   return useMutation({
     mutationFn: () => api.post<AgendaGoogleConnectResponse>(agendaPaths.googleConnect, {}),
+  });
+}
+
+/** Google event privacy (modes with patient data need `acknowledged: true`). */
+export function useSetGooglePrivacy() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AgendaGooglePrivacyBody) => api.put<AgendaGoogleStatusDto>(agendaPaths.googlePrivacy, body),
+    onSuccess: (status) => {
+      qc.setQueryData(agendaKeys.googleStatus, status);
+      void qc.invalidateQueries({ queryKey: agendaKeys.adminSettings });
+    },
+  });
+}
+
+/** Last step of the OAuth flow, posted by the page the callback sent the browser back to. */
+export function useGoogleFinish() {
+  return useMutation({
+    mutationFn: (body: AgendaGoogleFinishBody) => api.post<AgendaGoogleFinishResponse>(agendaPaths.googleFinish, body),
   });
 }
 

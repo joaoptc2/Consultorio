@@ -45,12 +45,14 @@ export function buildEventInput(view: AppointmentView, ctx: EventInputContext): 
   const status = r.status as AgendaAppointmentStatus;
   const lines: string[] = [];
   if (view.patient) lines.push(`Status: ${AGENDA_STATUS_LABELS[status] ?? status}`);
-  if (r.admissionAt) lines.push(`Internação às ${localTime(r.admissionAt, ctx.timeZone)}`);
+  // Admission time and the hospital address tell more about the patient's surgery: `full` only (SEC-6).
+  const full = ctx.privacy === 'full';
+  if (full && r.admissionAt) lines.push(`Internação às ${localTime(r.admissionAt, ctx.timeZone)}`);
   if (view.professional) lines.push(`Profissional: ${view.professional.name}`);
-  if (ctx.privacy === 'full' && view.patient?.phone) lines.push(`Telefone: ${view.patient.phone}`);
+  if (full && view.patient?.phone) lines.push(`Telefone: ${view.patient.phone}`);
   if (ctx.appointmentUrl) lines.push('', `Abrir no ${ctx.clinicName}: ${ctx.appointmentUrl}`);
   lines.push('', 'Criado pelo app da clínica. Alterações de horário feitas aqui voltam para o app.');
-  const location = view.location ? [view.location.name, view.location.address].filter(Boolean).join(', ') : null;
+  const location = view.location ? (full ? [view.location.name, view.location.address].filter(Boolean).join(', ') : view.location.name) : null;
   return {
     summary: eventSummary(view, ctx.privacy),
     description: lines.join('\n'),

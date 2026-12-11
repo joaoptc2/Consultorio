@@ -51,7 +51,7 @@ Em **Clínicas → Nova clínica**, informe:
 
 | Campo | Exemplo | Observações |
 |---|---|---|
-| Nome | `Fadel Clinic` | Nome oficial, aparece em e-mails e no painel. |
+| Nome | `Fadel Serviços Médicos Ltda` | Nome **cadastral/interno**: aparece só no painel da plataforma, na lista de clínicas e em logs. Pacientes e equipe veem o **nome da marca** (seção 5.1), nunca este nome. Ao criar, a marca começa igual a este nome — ajuste em **Aparência** se a razão social for diferente do nome comercial. |
 | Identificador (*slug*) | `fadel` | Letras minúsculas, números e hífen. É **permanente** (usado internamente e em logs). |
 | Fuso horário | `America/Sao_Paulo` | Usado para “hoje”, contagem de dias até a cirurgia, lembretes e agenda. Clínicas no Norte/Nordeste podem precisar de outro fuso (ex.: `America/Manaus`, `America/Fortaleza`). |
 | Status | Ativa | “Suspensa” bloqueia o acesso de equipe e pacientes sem apagar dados. |
@@ -141,7 +141,7 @@ equipe enquanto você altera. Ao salvar, a mudança vale imediatamente para todo
 
 | Campo | Exemplo | Onde aparece |
 |---|---|---|
-| Nome da marca | `Fadel Clinic` | Título da página, e-mails, textos. |
+| Nome da marca | `Fadel Clinic` | Tudo o que o paciente vê: título da página, app instalado, e-mails, notificações e push, mensagens do chat (“Equipe Fadel Clinic”), lembretes e convites de agenda (.ics). |
 | Nome curto | `Fadel` | Espaços pequenos. |
 | Wordmark → texto | `FADEL CLINIC` | Logotipo em texto no topo do app e na barra lateral do painel (usado quando não há logo). |
 | Wordmark → espaçamento | `0.32em` | Espaço entre letras (`em`, `rem` ou `px`). |
@@ -222,6 +222,14 @@ tratamento”). Em **Textos**, informe a **chave** do texto e o novo valor; as c
 são as do dicionário padrão (núcleo e módulos) e aparecem no editor — por exemplo
 `journey.home.title`. Alguns textos contêm marcadores de variáveis (como o nome do paciente);
 mantenha os mesmos marcadores do texto original.
+
+As **notificações enviadas pelo servidor** (lista de notificações do app e push) também entram
+nessa lista, com chaves `notify.<tipo>.title` e `notify.<tipo>.body` — por exemplo
+`notify.agenda.reminder.title` (padrão “Lembrete: {appointment}”; pode virar
+“Lembrete da {clinic}”) ou `notify.journey.exam.approved.body`. Marcadores disponíveis: `{clinic}`
+(nome da marca) e os que aparecem no texto padrão de cada notificação (`{when}`, `{exam}`,
+`{appointment}`, `{patient}`…). Um marcador que não existe para aquela notificação aparece como
+está, com as chaves; sem personalização, vale o texto padrão.
 
 ### 5.7 Regras de validação
 

@@ -56,6 +56,8 @@ export const PatientDtoSchema = z.object({
   cpf: z.string().nullable(),
   notes: z.string().nullable(),
   consentAt: IsoDateTime.nullable(),
+  /** Set when an admin anonymized the patient (LGPD): identifiers erased, clinical records kept. */
+  anonymizedAt: IsoDateTime.nullable(),
   avatarUrl: z.string().nullable(),
   lastLoginAt: IsoDateTime.nullable(),
   createdAt: IsoDateTime,
@@ -69,7 +71,24 @@ export const PatientListQuerySchema = PaginationQuerySchema.extend({
 });
 export type PatientListQuery = z.input<typeof PatientListQuerySchema>;
 
-export const PatientListResponseSchema = paginatedSchema(PatientDtoSchema);
+/**
+ * Item of the patient list/search (`GET /api/patients`): identification and contact only. CPF,
+ * birth date, internal notes and consent stay on `GET /api/patients/:id` (audited `patient.view`) —
+ * a list page must not work as a bulk export of sensitive data (LGPD data minimization).
+ */
+export const PatientListItemDtoSchema = PatientDtoSchema.pick({
+  id: true,
+  name: true,
+  email: true,
+  phone: true,
+  status: true,
+  avatarUrl: true,
+  lastLoginAt: true,
+  createdAt: true,
+});
+export type PatientListItemDto = z.infer<typeof PatientListItemDtoSchema>;
+
+export const PatientListResponseSchema = paginatedSchema(PatientListItemDtoSchema);
 export type PatientListResponse = z.infer<typeof PatientListResponseSchema>;
 
 /** `POST /api/patients` */
@@ -87,9 +106,17 @@ export type CreatePatientBody = z.input<typeof CreatePatientBodySchema>;
 export const UpdatePatientBodySchema = CreatePatientBodySchema.partial();
 export type UpdatePatientBody = z.input<typeof UpdatePatientBodySchema>;
 
-/** `POST /api/patients/:id/invite` and `POST /api/staff/:id/invite` */
+/**
+ * `POST /api/patients/:id/invite` and `POST /api/staff/:id/invite`. For an account that was
+ * already activated the link is a **recovery** link (password reset, no consent recorded): with
+ * SMTP configured it goes only to the person's e-mail (`inviteUrl`/`whatsappUrl` null) so the team
+ * never holds a link that sets the password of someone else's account.
+ */
 export const InviteResponseSchema = z.object({
-  inviteUrl: z.string(),
+  /** Null when the link was sent only to the person's e-mail (recovery of an active account). */
+  inviteUrl: z.string().nullable(),
+  /** True when the account was already active: the link resets the password (`/redefinir-senha/...`). */
+  recovery: z.boolean(),
   /** `https://wa.me/<phone>?text=...` with a ready pt-BR message; null when the user has no phone. */
   whatsappUrl: z.string().nullable(),
   expiresAt: IsoDateTime,

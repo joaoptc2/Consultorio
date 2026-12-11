@@ -268,6 +268,8 @@ export interface BuildTestAppOptions {
   rateLimit?: boolean;
   /** Attach Socket.IO (default true — needed only when a test listens on a port). */
   socket?: boolean;
+  /** Interval of the periodic socket session re-check (default 60 s). */
+  socketRevalidateMs?: number;
 }
 
 export interface TestApp {
@@ -313,6 +315,7 @@ export async function buildTestApp(opts: BuildTestAppOptions = {}): Promise<Test
     socket: opts.socket ?? true,
     recordRealtime: true,
     rateLimit: opts.rateLimit ?? true,
+    socketRevalidateMs: opts.socketRevalidateMs,
   });
   await app.ready();
   const core = app.core;

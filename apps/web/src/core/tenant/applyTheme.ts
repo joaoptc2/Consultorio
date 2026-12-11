@@ -1,4 +1,4 @@
-import { type ThemeConfig, googleFontsHref, themeToCssVars } from '@jornada/shared';
+import { type ThemeConfig, googleFontsHref, themeColorScheme, themeToCssVars } from '@jornada/shared';
 
 const FONTS_LINK_ID = 'jr-theme-fonts';
 const PRECONNECT_ID = 'jr-theme-fonts-preconnect';
@@ -68,10 +68,14 @@ export interface HeadOptions {
   manifest?: boolean;
 }
 
-/** Title, theme-color, apple title, manifest and icons (only adds links that are missing). */
+/** Title, theme-color, color-scheme, iOS status bar, apple title, manifest and icons (only adds links that are missing). */
 export function applyDocumentHead(theme: ThemeConfig, options: HeadOptions = {}, doc: Document = document): void {
   doc.title = options.title ?? theme.pwa.appName;
   ensureMeta(doc, 'theme-color', theme.pwa.themeColor);
+  // Same values the server injects (spa.ts): one meta each, following the theme background.
+  const scheme = themeColorScheme(theme);
+  ensureMeta(doc, 'color-scheme', scheme);
+  ensureMeta(doc, 'apple-mobile-web-app-status-bar-style', scheme === 'dark' ? 'black-translucent' : 'default');
   ensureMeta(doc, 'apple-mobile-web-app-title', theme.pwa.shortName);
   ensureMeta(doc, 'application-name', theme.pwa.appName);
   if (options.manifest !== false) ensureLink(doc, 'manifest', '/manifest.webmanifest');

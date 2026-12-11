@@ -84,7 +84,7 @@ export function BusinessHoursEditor({ value, onChange, errors, disabled }: Busin
                             type="button"
                             disabled={disabled}
                             onClick={() => update(day, intervals.filter((_, i) => i !== index))}
-                            className="flex size-10 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted hover:text-text"
+                            className="flex size-10 items-center justify-center rounded-control text-text-muted hover:bg-surface-muted hover:text-text"
                             aria-label={t('chat.settings.hours.remove', { day: dayLabel, n: index + 1 })}
                           >
                             <X className="size-4" aria-hidden="true" />
@@ -112,7 +112,7 @@ export function BusinessHoursEditor({ value, onChange, errors, disabled }: Busin
                         const next = nextInterval(intervals);
                         if (next) update(day, [...intervals, next]);
                       }}
-                      className="-ml-2 inline-flex min-h-9 items-center gap-1.5 rounded-full px-2 text-[0.8125rem] font-semibold text-text-muted hover:bg-surface-muted hover:text-text"
+                      className="-ml-2 inline-flex min-h-9 items-center gap-1.5 rounded-control px-2 text-[0.8125rem] font-semibold text-text-muted hover:bg-surface-muted hover:text-text"
                     >
                       <Plus className="size-4" aria-hidden="true" />
                       {t('chat.settings.hours.add')}
@@ -123,7 +123,7 @@ export function BusinessHoursEditor({ value, onChange, errors, disabled }: Busin
                       type="button"
                       disabled={disabled}
                       onClick={() => onChange(copyToWeekdays(value, 'mon'))}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-2 text-[0.8125rem] font-semibold text-text-muted hover:bg-surface-muted hover:text-text"
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-control px-2 text-[0.8125rem] font-semibold text-text-muted hover:bg-surface-muted hover:text-text"
                     >
                       <CopyCheck className="size-4" aria-hidden="true" />
                       {t('chat.settings.hours.copyWeekdays')}

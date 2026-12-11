@@ -5,7 +5,7 @@
 #   source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 #
 # Provides: paths (DEPLOY_DIR, REPO_DIR, ENV_FILE, COMPOSE_FILE), logging
-# (log/ok/warn/die), env_get (reads deploy/.env without executing it),
+# (log/ok/warn/die), env_get/env_has (read deploy/.env without executing it),
 # compose (docker compose bound to deploy/), and container helpers.
 
 if [ -n "${JORNADA_LIB_LOADED:-}" ]; then
@@ -67,6 +67,11 @@ env_get() {
     value="${value%%[[:space:]]#*}"
   fi
   printf '%s' "$value"
+}
+
+# env_has <KEY> — true if deploy/.env defines KEY (even with an empty value).
+env_has() {
+  [ -f "$ENV_FILE" ] && grep -qE "^[[:space:]]*(export[[:space:]]+)?${1}[[:space:]]*=" "$ENV_FILE"
 }
 
 # setting <ENV_VAR> <default> — value from the process environment, else from

@@ -7,6 +7,11 @@
 #   ./deploy/scripts/deploy.sh --no-pull      # reimplanta o código atual (sem git pull)
 #   ./deploy/scripts/deploy.sh --no-backup    # não faz backup do banco antes
 #   ./deploy/scripts/deploy.sh --no-cache     # reconstrói a imagem do zero
+#   ./deploy/scripts/deploy.sh --check        # só confere o deploy/.env (não mexe nos containers)
+#
+# Mudou o deploy/.env? Aplique com "./deploy/scripts/deploy.sh --no-pull": o .env é
+# conferido ANTES de recriar os containers (um valor inválido derrubaria o Caddy ou
+# a aplicação, e com eles todas as clínicas).
 #
 # Passos:
 #   1. Confere o deploy/.env (variáveis obrigatórias, formato das chaves, permissões).
@@ -56,9 +61,15 @@ check_env() {
     problems+=("POSTGRES_PASSWORD tem caracteres que quebram a URL do banco; use openssl rand -hex 24")
   fi
 
-  value="$(env_get UPLOAD_MAX_MB)"
-  if [ -n "$value" ] && [[ ! "$value" =~ ^[0-9]+$ ]]; then
-    problems+=("UPLOAD_MAX_MB deve ser um número inteiro de MB ($value)")
+  # Same range as the app (apps/api/src/config/env.ts) and an integer, because the
+  # Caddyfile appends ".9MiB" to it (decision I5): "15.5" would stop Caddy.
+  if env_has UPLOAD_MAX_MB; then
+    value="$(env_get UPLOAD_MAX_MB)"
+    if [ -z "$value" ]; then
+      problems+=("UPLOAD_MAX_MB está vazio: defina um número inteiro de MB (ex.: 15) ou apague a linha")
+    elif [[ ! "$value" =~ ^[1-9][0-9]*$ ]] || [ "${#value}" -gt 3 ] || [ "$value" -gt 200 ]; then
+      problems+=("UPLOAD_MAX_MB deve ser um número inteiro de MB, de 1 a 200, sem casas decimais ($value)")
+    fi
   fi
 
   value="$(env_get TLS_ASK_TOKEN)"
@@ -121,10 +132,11 @@ update_code() {
 }
 
 main() {
-  local pull=1 backup=1 build_args=(--pull)
+  local pull=1 backup=1 check_only=0 build_args=(--pull)
   ORIGINAL_ARGS=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
+      --check) check_only=1 ;;
       --no-pull) pull=0 ;;
       --no-backup) backup=0; ORIGINAL_ARGS+=("$1") ;;
       --no-cache) build_args+=(--no-cache); ORIGINAL_ARGS+=("$1") ;;
@@ -133,6 +145,12 @@ main() {
     esac
     shift
   done
+
+  if [ "$check_only" -eq 1 ]; then
+    require_env_file
+    check_env
+    return 0
+  fi
 
   title "Deploy Jornada"
   require_docker

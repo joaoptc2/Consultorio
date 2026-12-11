@@ -237,7 +237,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         type="button"
         onClick={() => fileInputRef.current?.click()}
         disabled={disabled || files.length >= CHAT_MAX_ATTACHMENTS}
-        className={cn('flex shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-50', extra)}
+        className={cn('flex shrink-0 items-center justify-center rounded-control transition-colors disabled:opacity-50', extra)}
         aria-label={t('chat.composer.attach')}
         title={t('chat.composer.attach')}
       >
@@ -270,7 +270,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   );
 
   const pillClasses =
-    'flex min-w-0 flex-1 items-end rounded-[1.375rem] border border-border bg-bg transition-[border-color,box-shadow] ' +
+    'flex min-w-0 flex-1 items-end rounded-[min(1.375rem,var(--jr-radius-control))] border border-border bg-bg transition-[border-color,box-shadow] ' +
     'focus-within:border-text-muted focus-within:ring-[3px] focus-within:ring-accent/20';
 
   const filesRow =
@@ -279,9 +279,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         {files.map((f) => (
           <li key={f.id} className="relative shrink-0">
             {f.previewUrl ? (
-              <img src={f.previewUrl} alt={f.file.name} className="size-16 rounded-[0.75rem] border border-border object-cover" />
+              <img src={f.previewUrl} alt={f.file.name} className="size-16 rounded-[min(0.75rem,var(--jr-radius-input))] border border-border object-cover" />
             ) : (
-              <div className="flex h-16 w-44 items-center gap-2 rounded-[0.75rem] border border-border bg-surface-muted px-2.5">
+              <div className="flex h-16 w-44 items-center gap-2 rounded-[min(0.75rem,var(--jr-radius-input))] border border-border bg-surface-muted px-2.5">
                 <FileText className="size-5 shrink-0 text-accent" aria-hidden="true" />
                 <span className="min-w-0">
                   <span className="block truncate text-xs font-semibold">{f.file.name}</span>
@@ -292,7 +292,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
             <button
               type="button"
               onClick={() => removeFile(f.id)}
-              className="absolute -right-1.5 -top-1.5 flex size-6 items-center justify-center rounded-full bg-primary text-primary-fg ring-2 ring-surface"
+              className="absolute -right-1.5 -top-1.5 flex size-6 items-center justify-center rounded-control bg-primary text-primary-fg ring-2 ring-surface"
               aria-label={t('chat.composer.removeFile', { name: f.file.name })}
             >
               <X className="size-3.5" aria-hidden="true" />
@@ -340,7 +340,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
             type="submit"
             disabled={disabled}
             aria-disabled={!canSend || undefined}
-            className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-fg transition-opacity hover:opacity-90 disabled:opacity-60 aria-disabled:hover:opacity-100"
+            className="flex size-11 shrink-0 items-center justify-center rounded-control bg-primary text-primary-fg transition-opacity hover:opacity-90 disabled:opacity-60 aria-disabled:hover:opacity-100"
             aria-label={t('chat.composer.send')}
           >
             <Send className="size-[1.375rem] -translate-x-px translate-y-px" strokeWidth={1.75} aria-hidden="true" />
@@ -363,7 +363,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               onClick={() => insertText(fillQuickReply ? fillQuickReply(reply.body) : reply.body)}
               title={reply.body}
               aria-label={t('chat.quickReplies.insert', { title: reply.title })}
-              className="h-[2.125rem] shrink-0 whitespace-nowrap rounded-full border-[1.5px] border-border bg-surface px-3 text-[0.75rem] font-semibold text-text transition-colors hover:border-text/30 hover:bg-surface-muted disabled:opacity-50"
+              className="h-[2.125rem] shrink-0 whitespace-nowrap rounded-control border-[1.5px] border-border bg-surface px-3 text-[0.75rem] font-semibold text-text transition-colors hover:border-text/30 hover:bg-surface-muted disabled:opacity-50"
             >
               {reply.title}
             </button>

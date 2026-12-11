@@ -30,7 +30,7 @@ function TodayPanelContent() {
   return (
     <Card as="section" padding="none" className="px-5 pb-5 pt-6 sm:pt-[1.625rem]" aria-labelledby="agenda-today-title">
       <div className="mb-3.5 flex items-baseline justify-between gap-3">
-        <h2 id="agenda-today-title" className="font-sans text-[1.125rem] font-bold leading-tight text-text">
+        <h2 id="agenda-today-title" className="font-heading text-[1.125rem] font-bold leading-tight text-text">
           {t('agenda.today.title')}
         </h2>
         {/* 13px link (prototype 5); the invisible ::after keeps a 44px target without growing the row. */}

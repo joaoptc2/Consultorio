@@ -151,26 +151,37 @@ reescrita de cabeçalhos `X-Goog-*` e sem exigir o domínio de uma clínica (sã
 
 O Google Agenda está **fora** da plataforma: tudo que vai para um evento passa a ser tratado também pelo Google
 (operador, com possível transferência internacional). A clínica decide o nível de detalhe em
-**Configurações → Agenda → Privacidade dos eventos no Google** (`googleEventPrivacy`):
+**Configurações → Agenda → Privacidade no Google Agenda** (`googleEventPrivacy`):
 
 | Modo | Título do evento | Dados pessoais enviados |
 | --- | --- | --- |
-| `type_only` | “Cirurgia”, “Primeira consulta” | nenhum dado do paciente |
-| `name_and_type` (padrão) | “Mariana Costa · Cirurgia” | nome do paciente |
-| `full` | “Cirurgia · Mastopexia com prótese — Mariana Costa” | nome, procedimento e telefone (na descrição) |
+| `type_only` (padrão) | “Cirurgia”, “Primeira consulta” | nenhum dado do paciente; local só pelo nome |
+| `name_and_type` | “Mariana Costa · Cirurgia” | nome do paciente; local só pelo nome |
+| `full` | “Cirurgia · Mastopexia com prótese — Mariana Costa” | nome, procedimento, telefone, endereço do local e horário de internação |
+
+Privacidade por padrão: os modos com dados de pacientes só valem depois que um administrador da clínica lê o
+aviso de LGPD e confirma (`PUT /api/m/agenda/google/privacy` com `acknowledged: true`). A confirmação fica em
+`googleEventPrivacyAck` (quem, quando, versão do aviso `AGENDA_GOOGLE_PRIVACY_NOTICE_VERSION`) e no log de auditoria
+(`agenda.google.privacy_update`). Sem confirmação válida — inclusive para valores gravados pela plataforma ou antes
+desta regra — os eventos saem como `type_only` (`effectiveGooglePrivacy`). Ao mudar o modo aplicado, os eventos
+futuros são reenviados ao Google. A rota genérica de configurações da clínica não altera este campo.
 
 Em todos os modos:
 - **nunca** enviamos observações internas, dados da jornada (exames, documentos, mensagens) ou CPF;
 - o paciente não é convidado para o evento (sem `attendees`) — o Google não manda e-mails a ele;
-- o evento traz apenas: tipo/título conforme a tabela, status, horário de internação, profissional, local e o link
-  para o painel (que exige login).
+- o evento traz apenas: tipo/título conforme a tabela, status, profissional, nome do local e o link para o painel
+  (que exige login); endereço do local, horário de internação e telefone só no modo `full`.
 
 Eventos pessoais importados como “Ocupado”: só guardamos início/fim/dia inteiro. O título só é armazenado no modo
 `full`; nos demais fica nulo e a grade mostra “Ocupado”.
 
 Segurança e governança:
 - tokens cifrados (AES-256-GCM) com `APP_ENCRYPTION_KEY`; nunca aparecem em respostas da API ou logs;
-- o `state` OAuth é assinado, expira em 10 min e é de uso único; o token dos canais de webhook é guardado como hash;
+- o `state` OAuth é assinado, expira em 10 min, é de uso único e carrega a sessão que iniciou o fluxo: o callback
+  não troca o código; devolve o navegador para `…/painel/configuracoes/agenda?google=finish&code&state` e a página
+  chama `POST /api/m/agenda/google/finish` com a própria sessão. Outra sessão/usuário (ex.: alguém que recebeu o link
+  de consentimento) recebe `session_mismatch`, o fluxo é encerrado e a tentativa vai para a auditoria
+  (`agenda.google.connect_rejected`); o token dos canais de webhook é guardado como hash;
 - conectar, ligar/desligar calendários, sincronizar agora e desconectar ficam no log de auditoria;
 - **Desconectar** revoga o token no Google, encerra os canais e apaga a conexão e as ligações. Os eventos já
   criados **permanecem** no calendário do Google (são dados da clínica lá) — apague-os no Google se necessário;

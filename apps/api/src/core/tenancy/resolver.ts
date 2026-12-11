@@ -113,8 +113,24 @@ export class TenantResolver {
     return Boolean(row);
   }
 
-  /** Clears the cache (all hosts). Call after changing tenants, domains or tenant status. */
+  private broadcaster: (() => void) | null = null;
+
+  /**
+   * Registers how a local `invalidate()` is announced to the other API processes (and to this one
+   * when it runs scripts): the app wires it to a Postgres NOTIFY (`core/tenancy/sync.ts`).
+   */
+  setBroadcaster(fn: (() => void) | null): void {
+    this.broadcaster = fn;
+  }
+
+  /** Clears the cache (all hosts) and tells the other processes. Call after changing tenants, domains or tenant status. */
   invalidate(): void {
+    this.invalidateLocal();
+    this.broadcaster?.();
+  }
+
+  /** Clears this process' cache only (used when another process announced a change). */
+  invalidateLocal(): void {
     this.byHost.clear();
     this.fallbackCache = null;
   }

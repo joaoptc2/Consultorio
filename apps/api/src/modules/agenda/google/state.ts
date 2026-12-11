@@ -12,6 +12,8 @@ export interface GoogleOAuthState {
   /** Origin (`https://clinica.exemplo.com.br`) of the tenant the flow started from. */
   returnBase: string;
   nonce: string;
+  /** Session that started the flow: only that session can finish it (SEC-9). */
+  sessionId: string;
 }
 
 export const OAUTH_STATE_TTL_SECONDS = 10 * 60;
@@ -24,7 +26,7 @@ function stateKey(jwtSecret: string): Uint8Array {
 
 export async function signOAuthState(state: GoogleOAuthState, jwtSecret: string, now = new Date()): Promise<string> {
   const iat = Math.floor(now.getTime() / 1000);
-  return new SignJWT({ tid: state.tenantId, rb: state.returnBase, nonce: state.nonce })
+  return new SignJWT({ tid: state.tenantId, rb: state.returnBase, nonce: state.nonce, sid: state.sessionId })
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setSubject(state.userId)
     .setIssuer(ISSUER)
@@ -44,9 +46,9 @@ export async function verifyOAuthState(token: string, jwtSecret: string, now = n
       audience: AUDIENCE,
       currentDate: now,
     });
-    const { tid, rb, nonce, sub } = payload as Record<string, unknown>;
-    if (typeof tid !== 'string' || typeof rb !== 'string' || typeof nonce !== 'string' || typeof sub !== 'string') return null;
-    return { tenantId: tid, userId: sub, returnBase: rb, nonce };
+    const { tid, rb, nonce, sub, sid } = payload as Record<string, unknown>;
+    if (typeof tid !== 'string' || typeof rb !== 'string' || typeof nonce !== 'string' || typeof sub !== 'string' || typeof sid !== 'string') return null;
+    return { tenantId: tid, userId: sub, returnBase: rb, nonce, sessionId: sid };
   } catch {
     return null;
   }

@@ -1,6 +1,7 @@
 import { CHAT_CLINIC_EDITABLE_SETTINGS, type ChatPublicSettings, type ChatSettings, ChatSettingsSchema } from '@jornada/shared';
 import { type ModuleContext, defineModule } from '../../core/modules/types.js';
 import { businessHoursLabel } from './hours.js';
+import { anonymizeChatPatient, exportChatPatientData, purgeChatExpiredData } from './privacy.js';
 import { registerChatRealtime } from './realtime.js';
 import { chatRoutes } from './routes.js';
 import { seedChatDemo } from './seed.js';
@@ -57,6 +58,9 @@ export const chatModule = defineModule({
     registerChatRealtime(ctx, chat);
   },
   seedDemo: seedChatDemo,
+  exportPatientData: exportChatPatientData,
+  anonymizePatient: anonymizeChatPatient,
+  purgeExpiredData: purgeChatExpiredData,
 });
 
 export default chatModule;

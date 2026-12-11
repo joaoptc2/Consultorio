@@ -67,7 +67,7 @@ function ItemList({
       {items.map((item, index) => (
         <li key={item.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
           {item.icon ? (
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-[0.625rem] bg-surface-muted text-text-muted" aria-hidden="true">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-[min(0.625rem,var(--jr-radius-input))] bg-surface-muted text-text-muted" aria-hidden="true">
               {item.icon}
             </span>
           ) : (

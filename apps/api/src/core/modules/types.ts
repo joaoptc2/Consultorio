@@ -40,6 +40,12 @@ export interface ModuleContext {
   env: Env;
   logger: FastifyBaseLogger;
   modules: ModuleAccess;
+  /**
+   * Merges `patch` into THIS module's settings of the tenant (validated by its `settingsSchema`).
+   * For module endpoints that change a setting with extra rules (e.g. an acknowledgement), instead
+   * of the generic clinic settings route.
+   */
+  updateOwnSettings(tenantId: string, patch: Record<string, unknown>): Promise<Record<string, unknown>>;
   events: EventBus;
   services: ServiceRegistry;
   jobs: Jobs;
@@ -68,6 +74,25 @@ export interface ApiModuleDefinition<S extends z.ZodTypeAny = z.ZodTypeAny> {
   onReady?: (ctx: ModuleContext) => Promise<void>;
   /** Demo data for a tenant where the module is enabled (`pnpm db:seed`). */
   seedDemo?: (ctx: ModuleContext, tenant: { id: string; slug: string }) => Promise<void>;
+  /**
+   * LGPD data export (portability/access): the module's data about the patient, JSON-serializable.
+   * Called for every installed module (enabled or not — data may predate a disable). Always filter
+   * by `tenantId`.
+   */
+  exportPatientData?: (ctx: ModuleContext, input: PatientDataInput) => Promise<Record<string, unknown>>;
+  /**
+   * LGPD anonymization: erase/refresh what the module keeps outside the clinical record (e.g.
+   * copies of the patient's name in external calendars, bodies of deleted messages). Clinical
+   * records stay (CFM: 20-year medical record retention) — docs/ARCHITECTURE.md §5.1.
+   */
+  anonymizePatient?: (ctx: ModuleContext, input: PatientDataInput) => Promise<void>;
+  /** Daily retention job (core): purge the module's expired data; returns counts for the log. */
+  purgeExpiredData?: (ctx: ModuleContext, now: Date) => Promise<Record<string, number>>;
+}
+
+export interface PatientDataInput {
+  tenantId: string;
+  patientId: string;
 }
 
 /** Identity helper that keeps the settings type inferred: `export default defineModule({ ... })`. */

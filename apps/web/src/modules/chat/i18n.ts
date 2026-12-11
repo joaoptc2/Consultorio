@@ -253,7 +253,7 @@ export const chatMessages: Record<string, string> = {
   'chat.settings.autoReply.textHint': 'Use {horario} para o horário de atendimento e {equipe} para o nome da equipe.',
   'chat.settings.misc.title': 'Aviso, anexos e notificações',
   'chat.settings.notice.toggle': 'Mostrar aviso do WhatsApp',
-  'chat.settings.notice.toggleHint': 'Faixa verde no topo da conversa do paciente.',
+  'chat.settings.notice.toggleHint': 'Faixa fixa no topo da conversa do paciente, nas cores da clínica.',
   'chat.settings.notice.text': 'Texto do aviso',
   'chat.settings.attachments.toggle': 'Permitir anexos',
   'chat.settings.attachments.hint': 'Pacientes e equipe podem enviar fotos e PDFs na conversa.',

@@ -193,7 +193,7 @@ function renderInline(nodes: Inline[]): ReactNode {
         return <em key={index}>{renderInline(node.children)}</em>;
       case 'code':
         return (
-          <code key={index} className="rounded-[0.35rem] bg-surface-muted px-1.5 py-0.5 text-[0.85em]">
+          <code key={index} className="rounded-[min(0.35rem,var(--jr-radius-input))] bg-surface-muted px-1.5 py-0.5 text-[0.85em]">
             {node.text}
           </code>
         );

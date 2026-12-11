@@ -135,9 +135,11 @@ Datas trafegam como ISO-8601 (`string`) em UTC; o fuso do tenant (`tenants.timez
   `requireStaff` (= qualquer papel ≠ patient), `requirePlatformAdmin`.
 - Onboarding do paciente: a equipe cadastra o paciente → `POST /api/patients/:id/invite` gera link
   `https://<host>/convite/<token>` (token opaco, hash no banco, 7 dias) + link `wa.me` pronto para enviar
-  pelo WhatsApp da clínica + envio por e-mail se SMTP estiver configurado. Paciente define a senha e entra.
-  Mesmo fluxo para convidar equipe. Recuperação de senha por e-mail (quando SMTP configurado) ou por novo
-  convite gerado pela equipe.
+  pelo WhatsApp da clínica + envio por e-mail se SMTP estiver configurado. Paciente define a senha, aceita
+  os termos e a política da versão mostrada (§5.1) e entra. Mesmo fluxo para convidar equipe (sem aceite).
+  Convite só ativa conta que nunca teve senha. Recuperação de senha por e-mail (“Esqueci minha senha”) ou
+  por link de recuperação gerado pela equipe (“reenviar convite” em conta ativa = redefinição de senha,
+  enviada só ao e-mail da pessoa quando há SMTP; nunca registra consentimento).
 
 ### 4.5 Papéis e permissões
 Definidos em `packages/shared/src/roles.ts`: `ROLES = ['admin','doctor','staff','patient']`,
@@ -179,11 +181,14 @@ no arquivo shared para o front poder esconder ações.
 | `tenant_modules` | tenant_id, module_key, enabled, settings (jsonb), updated_at — PK (tenant_id, module_key) |
 | `tenant_assets` | tenant_id, kind (`logo`,`logo_dark`,`icon_source`,`icon_192`,`icon_512`,`icon_maskable_512`,`apple_touch_180`,`favicon_32`), file_id |
 | `users` | id, tenant_id, role, name, email (único por tenant, minúsculo), password_hash (null até aceitar convite), phone, job_title (ex.: “Atendimento”, “Anestesista”), avatar_file_id, is_professional (aparece na agenda), color, status (`invited`/`active`/`disabled`), last_login_at |
-| `patient_profiles` | user_id (PK), tenant_id, birth_date, cpf (opcional), notes, consent_at (aceite LGPD) |
+| `patient_profiles` | user_id (PK), tenant_id, birth_date, cpf (opcional), notes, consent_at (resumo do último aceite dado pela própria paciente), anonymized_at |
+| `tenant_documents` | id, tenant_id, kind (`terms`/`privacy`), version, content_md, text_sha256, is_default, published_by, published_at — imutável; publicar = nova versão |
+| `patient_consents` | id, tenant_id, user_id, document_kind, document_version, text_sha256, channel (`invite`/`app`), ip, user_agent, accepted_at, revoked_at — nunca sobrescrito |
+| `data_requests` | id, tenant_id, patient_id, kind (`export`/`deletion`), status (`open`/`done`/`rejected`), message, resolution, resolved_by, resolved_at, created_at |
 | `sessions` | id, tenant_id (null p/ platform), user_id / platform_admin_id, refresh_hash, user_agent, ip, expires_at, revoked_at |
 | `user_tokens` | id, tenant_id, user_id, kind (`invite`/`password_reset`), token_hash, expires_at, used_at |
 | `files` | id, tenant_id, uploaded_by (user), patient_id (titular, nullable), purpose (string, ex. `journey.exam`), storage_key, original_name, mime, size, created_at |
-| `push_subscriptions` | id, tenant_id, user_id, endpoint (único), p256dh, auth, user_agent, created_at |
+| `push_subscriptions` | id, tenant_id, user_id, session_id (FK sessions, cascade), endpoint (único), p256dh, auth, user_agent, created_at |
 | `notifications` | id, tenant_id, user_id, type, title, body, url, data (jsonb), read_at, created_at |
 | `audit_logs` | id, tenant_id, actor_type, actor_id, action, entity, entity_id, metadata (jsonb), ip, created_at |
 | `platform_admins` | id, email (único), name, password_hash, created_at |
@@ -197,6 +202,39 @@ limite `UPLOAD_MAX_MB` (padrão 15), mimes permitidos: imagens, PDF.
 Auditoria (LGPD): registrar em `audit_logs` login, visualização de ficha de paciente, download de arquivo,
 alterações de equipe/aparência/módulos e ações sensíveis dos módulos. Logs do pino com `redact` para
 senha, tokens, cookies.
+
+### 5.1 Privacidade (LGPD) — `core/privacy/`
+- **Documentos**: termos de uso e política de privacidade por clínica, versionados (`tenant_documents`).
+  A versão 1 é o texto padrão da plataforma (`core/privacy/defaults.ts`, com a marca) gravado na
+  primeira leitura; a clínica publica novas versões em Configurações → Privacidade
+  (`POST /api/admin/legal/:kind`, `clinic.settings.manage`). Leitura pública: `GET /api/public/legal`
+  (páginas `/termos` e `/privacidade`, linkadas no convite).
+- **Consentimento**: aceitar o convite grava um registro por documento em `patient_consents` (versão,
+  hash do texto, IP, user agent, canal `invite`); a página envia as versões que mostrou e uma versão
+  nova publicada no meio responde 409 `LEGAL_VERSION_CHANGED`. `GET /api/me/consents` diz o que está
+  pendente; o web (`ConsentGate`) pede o aceite da versão atual (`POST /api/me/consents`, canal `app`).
+  Revogar (`POST /api/me/consents/:id/revoke`) só carimba `revoked_at` e avisa os admins. Histórico
+  para a equipe: `GET /api/patients/:id/consents` (auditado).
+- **Recuperação ≠ convite**: “reenviar convite” para conta já ativa gera link de redefinição de senha
+  (sem consentimento); com SMTP vai só para o e-mail da pessoa (`inviteUrl: null`). Concluir encerra as
+  sessões, avisa a pessoa e audita `auth.recovery_completed` com quem emitiu (§4.4).
+- **Exportação** (acesso/portabilidade): `GET /api/me/export` (paciente) e `GET /api/patients/:id/export`
+  (`patients.privacy`, admin) devolvem um JSON (`jornada.patient-export.v1`) com conta, perfil,
+  consentimentos, sessões, notificações, arquivos (metadados + caminho de download autenticado),
+  pedidos, trilha de auditoria sobre a paciente e os dados de cada módulo (`exportPatientData`).
+- **Anonimização**: `POST /api/patients/:id/anonymize` (`patients.privacy`; nome completo + palavra
+  `ANONIMIZAR`) apaga nome, e-mail, telefone, CPF, nascimento, observações, foto, senha, sessões, push,
+  tokens e notificações, desativa a conta e chama `anonymizePatient` de cada módulo (ex.: a agenda
+  reenvia os eventos do Google). **Prontuário fica** (jornada, exames, agenda, mensagens), ligado ao id
+  pseudônimo: a guarda do prontuário (CFM Res. 1.821/2007, 20 anos) prevalece sobre a eliminação
+  (LGPD art. 16, I). Paciente anonimizado não pode ser reativado.
+- **Pedidos do titular**: `POST/GET /api/me/data-requests` (paciente, em Conta → Privacidade e meus
+  dados); `GET /api/admin/data-requests` + `POST /api/admin/data-requests/:id/resolve` (admin). Novo
+  pedido notifica os admins; a resposta notifica a paciente.
+- **Retenção**: job diário `core.retention` (`core/privacy/retention.ts`): sessões revogadas/expiradas e
+  tokens usados/expirados há mais de 30 dias, notificações lidas há mais de 180 dias, e o
+  `purgeExpiredData` de cada módulo (chat: texto de mensagens excluídas há mais de 30 dias).
+  Prontuário e auditoria não são purgados.
 
 ## 6. Sistema de módulos
 
@@ -221,6 +259,10 @@ export interface ApiModuleDefinition<S extends z.ZodTypeAny = z.ZodTypeAny> {
   publicRoutes?: (app: FastifyInstance, ctx: ModuleContext) => Promise<void>; // montado em /api/m/<key>/public
   onReady?: (ctx: ModuleContext) => Promise<void>;  // registrar jobs, listeners de eventos, handlers socket, serviços
   seedDemo?: (ctx: ModuleContext, tenant: { id: string; slug: string }) => Promise<void>;
+  // LGPD (§5.1) — chamados para todo módulo instalado, sempre filtrando por tenantId:
+  exportPatientData?: (ctx: ModuleContext, input: { tenantId: string; patientId: string }) => Promise<Record<string, unknown>>;
+  anonymizePatient?: (ctx: ModuleContext, input: { tenantId: string; patientId: string }) => Promise<void>; // nunca apaga prontuário
+  purgeExpiredData?: (ctx: ModuleContext, now: Date) => Promise<Record<string, number>>; // job diário core.retention
 }
 export interface ModuleContext {
   db: Db; env: Env; logger: FastifyBaseLogger;
@@ -252,7 +294,7 @@ export interface WebModuleDefinition {
   patient?: {
     routes?: RouteObject[];          // filhas do PatientLayout (raiz "/"), ex. path "orientacoes"
     tabs?: NavItem[];                // barra inferior (Início é do core, order 0)
-    homeSections?: { id: string; order: number; Component: ComponentType }[]; // blocos da Home do paciente
+    homeSections?: { id: string; order: number; Component: ComponentType; greeting?: boolean }[]; // blocos da Home; greeting = a seção tem a própria saudação (<h1>)
   };
   staff?: {
     routes?: RouteObject[];          // filhas do StaffLayout ("/painel"), ex. path "agenda"
@@ -260,7 +302,8 @@ export interface WebModuleDefinition {
     dashboardStats?: { id: string; order: number; Component: ComponentType }[];   // cards KPI do Painel
     dashboardPanels?: { id: string; order: number; area: 'main' | 'side'; Component: ComponentType }[];
     patientTabs?: { id: string; label: string; order: number; Component: ComponentType<{ patientId: string }> }[];
-    settings?: { id: string; label: string; order: number; path: string; Component: ComponentType }[]; // /painel/configuracoes/<path>
+    settings?: { id: string; label: string; order: number; path: string; Component: ComponentType;
+      editsModuleSettings?: boolean }[]; // /painel/configuracoes/<path>; editsModuleSettings = substitui o formulário genérico (MODULES.md)
   };
   platform?: { settingsPanel?: ComponentType<{ tenantId: string; settings: unknown; onChange(v: unknown): void }> };
   slots?: Partial<Record<SlotName, ComponentType<any>>>;
@@ -318,8 +361,13 @@ radiusCard 22, radiusControl 999, wordmark “FADEL CLINIC” com `letterSpacing
 - CSS: variáveis `--jr-*` no `:root`; Tailwind 4 `@theme inline { --color-bg: var(--jr-bg); ... }` → classes
   `bg-bg`, `bg-surface`, `text-text-muted`, `bg-primary`, `text-accent`, `rounded-card`, `font-sans` etc.
   **Proibido** usar cores literais do Tailwind (`bg-gray-100`, `#fff`) em componentes — sempre tokens.
+  Raios também: `rounded-card`/`rounded-control`/`rounded-input` ou `rounded-[min(<px>,var(--jr-radius-*))]`
+  (`rounded-full` só para círculos). Títulos usam `font-heading`, rótulos em caixa alta (`eyebrow`) `font-sans`.
+  `cn()` usa `tailwind-merge` configurado com esses tokens: a classe passada por quem usa o componente vence.
+- `color-scheme` (controles nativos) e o estilo da barra de status do iOS seguem o tema (`themeColorScheme`).
 - Sem “flash” de marca: em produção a API serve o `index.html` substituindo `<!--tenant-head-->` por
-  `<title>`, `<meta name="theme-color">`, `<meta name="apple-mobile-web-app-title">`, `<link rel="manifest">`,
+  `<title>`, `<meta name="theme-color">`, `<meta name="color-scheme">`, `<meta name="apple-mobile-web-app-status-bar-style">`,
+  `<meta name="apple-mobile-web-app-title">`, `<link rel="manifest">`,
   `<link rel="apple-touch-icon">`, favicon, `<link>` do Google Fonts e `<style>:root{--jr-...}</style>` e
   `window.__BOOTSTRAP__` (mesmo payload do bootstrap). No dev (Vite), o `ThemeProvider` aplica após o fetch.
 - Textos: `t('chave', vars)` com dicionário pt-BR do core + `i18n` dos módulos + `theme.copy` do tenant.
@@ -339,6 +387,11 @@ radiusCard 22, radiusControl 999, wordmark “FADEL CLINIC” com `letterSpacing
   “Compartilhar → Adicionar à Tela de Início”, só fora do modo standalone, dispensável).
 - Push: `web-push` com VAPID (`VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT`). No iOS (16.4+) só
   funciona com o app instalado e pedido de permissão por gesto do usuário — botão “Ativar notificações”.
+  A assinatura fica ligada à sessão (`push_subscriptions.session_id`, cascata): o logout remove a assinatura do
+  aparelho e, após o login, uma permissão já concedida é reassociada ao novo usuário. A equipe vê as
+  notificações em `/painel/notificacoes` (sino no menu lateral e na barra móvel).
+- Offline: faixa “sem conexão” nos layouts; telas sem dados em cache avisam que carregam quando a internet
+  voltar (as consultas do TanStack retomam sozinhas) e a tela de erro de inicialização tenta de novo no evento `online`.
 
 ## 9. Tempo real
 Socket.IO no mesmo servidor (`/socket.io`). Handshake autenticado pelo cookie `jr_at` (e tenant pelo Host).
@@ -346,7 +399,8 @@ Salas: `t:<tenantId>:u:<userId>` e `t:<tenantId>:staff`. Eventos do core: `notif
 Módulos registram handlers via `ctx.realtime.onConnection((socket, user) => ...)`.
 
 ## 10. Jobs
-pg-boss sobre o mesmo Postgres. Nome de fila prefixado pelo módulo (`agenda.google.pull`).
+pg-boss sobre o mesmo Postgres. Nome de fila prefixado pelo módulo (`agenda.google.pull`); o core tem
+`core.retention` (diário, §5.1).
 `ctx.jobs.register(name, handler, { teamSize? })`, `send(name, data, { startAfter?, singletonKey? })`,
 `schedule(name, cron, data?)`. Em testes, implementação em memória.
 

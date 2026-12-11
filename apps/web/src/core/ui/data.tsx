@@ -22,12 +22,16 @@ export interface StatCardProps {
 
 const valueTones = { default: 'text-text', accent: 'text-accent', success: 'text-success', danger: 'text-danger' } as const;
 
-/** KPI card of the staff dashboard (“Cirurgias na próxima semana / 4 / 2 com Dr. Samir…”). */
+/**
+ * KPI card of the staff dashboard (“Cirurgias na próxima semana / 4 / 2 com Dr. Samir…”).
+ * Type scale from prototype 5 (label 13px, hint 12px): at 1440px the four cards keep the label and
+ * the hint on one line each; a longer hint wraps to at most two lines (full text in `title`).
+ */
 export function StatCard({ label, value, hint, tone = 'default', icon: Icon, loading, className }: StatCardProps) {
   return (
     <Card padding="md" className={cn('flex flex-col', className)}>
       <div className="flex items-start justify-between gap-3">
-        <p className="text-[0.9375rem] text-text-muted">{label}</p>
+        <p className="text-[0.8125rem] leading-snug text-text-muted">{label}</p>
         {Icon ? <Icon className="size-5 shrink-0 text-text-muted" aria-hidden="true" /> : null}
       </div>
       {loading ? (
@@ -38,7 +42,14 @@ export function StatCard({ label, value, hint, tone = 'default', icon: Icon, loa
       ) : (
         <>
           <p className={cn('mt-2 text-[2rem] font-bold leading-none tracking-tight', valueTones[tone])}>{value}</p>
-          {hint ? <p className="mt-auto pt-3 text-[0.8125rem] text-text-muted">{hint}</p> : null}
+          {hint ? (
+            <p
+              className="mt-auto line-clamp-2 pt-3 text-[0.75rem] leading-snug text-text-muted"
+              title={typeof hint === 'string' ? hint : undefined}
+            >
+              {hint}
+            </p>
+          ) : null}
         </>
       )}
     </Card>

@@ -26,7 +26,7 @@ function TabSkeleton() {
       <Card padding="lg">
         <Skeleton className="h-3 w-28" />
         <Skeleton className="mt-3 h-6 w-64" />
-        <Skeleton className="mt-3 h-6 w-40 rounded-full!" />
+        <Skeleton className="mt-3 h-6 w-40 rounded-full" />
         <div className="mt-6 grid gap-4 sm:grid-cols-2">
           {Array.from({ length: 4 }, (_, i) => (
             <div key={i}>
@@ -40,7 +40,7 @@ function TabSkeleton() {
         <Skeleton className="h-5 w-32" />
         {Array.from({ length: 3 }, (_, i) => (
           <div key={i} className="mt-4 flex items-center gap-3">
-            <Skeleton className="size-10 rounded-[0.75rem]!" />
+            <Skeleton className="size-10 rounded-[min(0.75rem,var(--jr-radius-input))]" />
             <div className="flex-1">
               <Skeleton className="h-4 w-48" />
               <Skeleton className="mt-2 h-3 w-24" />

@@ -3,13 +3,14 @@ import type { MultipartFile } from '@fastify/multipart';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { FileDtoSchema, FileUploadFieldsSchema, IdParamsSchema, isModuleKey, isStaffRole } from '@jornada/shared';
-import { auditActor } from '../audit/index.js';
+import { auditActor, auditPatientRead } from '../audit/index.js';
 import type { FileRow } from '../db/schema.js';
 import { AppError, Errors } from '../http/errors.js';
 import { etagMatches } from '../http/host.js';
 import { requireAuth } from '../http/guards.js';
 import type { ZodFastifyInstance } from '../modules/types.js';
 import { getPatient } from '../patients/service.js';
+import { fileNameForMime } from './mime.js';
 
 const DownloadQuery = z.object({ download: z.enum(['1', 'true', '0', 'false']).optional() });
 
@@ -146,7 +147,19 @@ export async function fileRoutes(app: ZodFastifyInstance): Promise<void> {
   app.get(
     '/api/files/:id/meta',
     { onRequest: requireAuth, schema: { params: IdParamsSchema, response: { 200: FileDtoSchema } } },
-    async (request) => core.files.toDto(await core.files.assertCanRead(request.user, request.params.id)),
+    async (request) => {
+      const file = await core.files.assertCanRead(request.user, request.params.id);
+      if (file.patientId) {
+        await auditPatientRead(core.audit, request, {
+          action: 'file.meta',
+          entity: 'file',
+          entityId: file.id,
+          patientId: file.patientId,
+          metadata: { purpose: file.purpose },
+        });
+      }
+      return core.files.toDto(file);
+    },
   );
 
   app.get(
@@ -174,7 +187,7 @@ export async function fileRoutes(app: ZodFastifyInstance): Promise<void> {
       const download = request.query.download === '1' || request.query.download === 'true';
       reply.header('content-type', file.mime);
       reply.header('content-length', String(file.size));
-      reply.header('content-disposition', contentDisposition(download ? 'attachment' : 'inline', file.originalName));
+      reply.header('content-disposition', contentDisposition(download ? 'attachment' : 'inline', fileNameForMime(file.originalName, file.mime)));
       // Files may be previewed in an <iframe>/<img> of the app itself, never run anything.
       reply.header(
         'content-security-policy',

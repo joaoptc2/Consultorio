@@ -1,5 +1,6 @@
 import type { ComponentProps, ElementType, ReactNode } from 'react';
 import { cn } from '../lib/cn';
+import { SectionTitle } from './typography';
 
 export type CardVariant = 'default' | 'muted' | 'dark' | 'outline';
 export type CardPadding = 'none' | 'sm' | 'md' | 'lg';
@@ -44,7 +45,7 @@ export function CardHeader({
 }) {
   return (
     <div className={cn('mb-4 flex items-baseline justify-between gap-3', className)}>
-      <Heading className="text-base font-bold leading-tight">{title}</Heading>
+      <SectionTitle as={Heading}>{title}</SectionTitle>
       {aside ? <div className="shrink-0 text-[0.8125rem] font-semibold">{aside}</div> : null}
     </div>
   );

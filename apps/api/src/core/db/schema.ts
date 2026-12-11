@@ -116,8 +116,14 @@ export const patientProfiles = pgTable(
     /** Digits only. */
     cpf: text('cpf'),
     notes: text('notes'),
-    /** LGPD consent (terms + privacy policy) accepted when the patient created the password. */
+    /**
+     * Last consent the patient gave herself (invite acceptance or in-app). Summary only: the
+     * evidence (document version, text hash, IP, user agent, revocation) is in `patient_consents`.
+     * A staff-issued recovery link never touches it.
+     */
     consentAt: timestamp('consent_at', { withTimezone: true, mode: 'date' }),
+    /** LGPD anonymization (identifiers erased, clinical records kept — docs/ARCHITECTURE.md §5.1). */
+    anonymizedAt: timestamp('anonymized_at', { withTimezone: true, mode: 'date' }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -247,6 +253,12 @@ export const pushSubscriptions = pgTable(
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
+    /**
+     * Session that registered the subscription. Revoking the session (logout, password change,
+     * account disabled) deletes it, so a logged-out device stops receiving pushes. Null only for
+     * rows created before this column existed (re-bound when the app opens again).
+     */
+    sessionId: uuid('session_id').references(() => sessions.id, { onDelete: 'cascade' }),
     endpoint: text('endpoint').notNull().unique(),
     p256dh: text('p256dh').notNull(),
     auth: text('auth').notNull(),
@@ -257,6 +269,7 @@ export const pushSubscriptions = pgTable(
   (t) => [
     index('push_subscriptions_tenant_idx').on(t.tenantId),
     index('push_subscriptions_user_idx').on(t.userId),
+    index('push_subscriptions_session_idx').on(t.sessionId),
   ],
 );
 
@@ -308,6 +321,81 @@ export const auditLogs = pgTable(
     index('audit_logs_entity_idx').on(t.entity, t.entityId),
   ],
 );
+/**
+ * Versioned clinic documents (terms of use, privacy policy). Rows are never updated: publishing
+ * inserts version N+1. Version 1 is materialized from the platform default the first time it is
+ * needed, so every consent points to a stored text.
+ */
+export const tenantDocuments = pgTable(
+  'tenant_documents',
+  {
+    id: id(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    /** `terms` | `privacy` */
+    kind: text('kind').notNull(),
+    version: integer('version').notNull(),
+    contentMd: text('content_md').notNull(),
+    textSha256: text('text_sha256').notNull(),
+    isDefault: boolean('is_default').notNull().default(false),
+    publishedBy: uuid('published_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+    publishedAt: timestamp('published_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('tenant_documents_tenant_idx').on(t.tenantId),
+    uniqueIndex('tenant_documents_version_uq').on(t.tenantId, t.kind, t.version),
+  ],
+);
+
+/** LGPD consent evidence: one row per accepted document version; never overwritten. */
+export const patientConsents = pgTable(
+  'patient_consents',
+  {
+    id: id(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** `terms` | `privacy` */
+    documentKind: text('document_kind').notNull(),
+    documentVersion: integer('document_version').notNull(),
+    textSha256: text('text_sha256').notNull(),
+    /** `invite` | `app` */
+    channel: text('channel').notNull(),
+    ip: text('ip'),
+    userAgent: text('user_agent'),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true, mode: 'date' }),
+  },
+  (t) => [index('patient_consents_tenant_user_idx').on(t.tenantId, t.userId)],
+);
+
+/** Data-subject requests (LGPD art. 18) opened by the patient and answered by the clinic admin. */
+export const dataRequests = pgTable(
+  'data_requests',
+  {
+    id: id(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    patientId: uuid('patient_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** `export` | `deletion` */
+    kind: text('kind').notNull(),
+    /** `open` | `done` | `rejected` */
+    status: text('status').notNull().default('open'),
+    message: text('message'),
+    resolution: text('resolution'),
+    resolvedBy: uuid('resolved_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true, mode: 'date' }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('data_requests_tenant_status_idx').on(t.tenantId, t.status, t.createdAt), index('data_requests_patient_idx').on(t.patientId)],
+);
 
 export type TenantRow = typeof tenants.$inferSelect;
 export type TenantDomainRow = typeof tenantDomains.$inferSelect;
@@ -323,3 +411,6 @@ export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;
 export type NotificationRow = typeof notifications.$inferSelect;
 export type AuditLogRow = typeof auditLogs.$inferSelect;
 export type PlatformAdminRow = typeof platformAdmins.$inferSelect;
+export type TenantDocumentRow = typeof tenantDocuments.$inferSelect;
+export type PatientConsentRow = typeof patientConsents.$inferSelect;
+export type DataRequestRow = typeof dataRequests.$inferSelect;

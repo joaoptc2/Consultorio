@@ -1,6 +1,7 @@
 /**
  * Dashboard KPI cards of the journey module (prototype 5): “Exames pendentes” (accent value) and,
- * only when the agenda module is off, “Cirurgias na próxima semana” computed from the cases.
+ * only when the agenda module is off, “Cirurgias nos próximos 7 dias” computed from the cases (a
+ * rolling window; the agenda card counts the next calendar week, Monday to Sunday — MV-5).
  */
 import { useAuth } from '@/core/auth';
 import { useT } from '@/core/i18n';

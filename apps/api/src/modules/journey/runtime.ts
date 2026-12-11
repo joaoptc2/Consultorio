@@ -3,8 +3,10 @@
  * `journey` cross-module service. Everything that receives a tenant id checks that the module is
  * enabled for that tenant first.
  */
+import { and, eq } from 'drizzle-orm';
 import type { JourneyService } from '../../core/services/contracts.js';
 import type { JourneyDomain } from './domain.js';
+import { journeyCases } from './schema.js';
 
 /** Hourly cron: fans out one `journey.tenant-tick` per tenant with the module enabled. */
 export const JOURNEY_TICK_JOB = 'journey.tick';
@@ -62,6 +64,14 @@ export function createJourneyService(domain: JourneyDomain): JourneyService {
     async getPatientSummaries(tenantId, patientIds) {
       if (!(await enabled(tenantId))) return new Map();
       return domain.summaries(tenantId, patientIds);
+    },
+    async caseBelongsToPatient(tenantId, caseId, patientId) {
+      const [row] = await domain.db
+        .select({ id: journeyCases.id })
+        .from(journeyCases)
+        .where(and(eq(journeyCases.tenantId, tenantId), eq(journeyCases.id, caseId), eq(journeyCases.patientId, patientId)))
+        .limit(1);
+      return Boolean(row);
     },
   };
 }

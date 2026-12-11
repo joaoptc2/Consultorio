@@ -14,12 +14,13 @@ import { useAgendaAdminSettings, useSaveAgendaAdminSettings } from '../hooks/que
 import { AgendaSettingsFields } from './AgendaSettingsFields';
 import { LocationsCard, TypesCard } from './CatalogCards';
 import { type AgendaSettingsDraft, type AgendaSettingsErrors, normalizeAgendaSettings, settingsPatch, validateAgendaSettings } from './draft';
+import { GooglePrivacyCard } from './GooglePrivacyCard';
 import { GoogleSection } from './GoogleSection';
 
 function SectionTitle({ id, title, description }: { id: string; title: string; description: string }) {
   return (
     <div className="mb-5">
-      <h2 id={id} className="font-sans text-[1.0625rem] font-bold text-text">
+      <h2 id={id} className="font-heading text-[1.0625rem] font-bold text-text">
         {title}
       </h2>
       <p className="mt-0.5 text-sm text-text-muted">{description}</p>
@@ -127,7 +128,7 @@ function ModuleSettingsForm() {
       </Card>
       <Card as="section" padding="lg" aria-labelledby="agenda-privacy-title">
         <SectionTitle id="agenda-privacy-title" title={t('agenda.settings.privacy.title')} description={t('agenda.settings.privacy.description')} />
-        <AgendaSettingsFields value={draft} onChange={onChange} errors={errors} section="privacy" disabled={save.isPending} />
+        <GooglePrivacyCard />
       </Card>
       <div
         className={cn(

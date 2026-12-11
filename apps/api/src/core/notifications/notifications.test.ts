@@ -1,7 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { NOTIFICATION_READ_SOCKET_EVENT } from '@jornada/shared';
-import { notifications, pushSubscriptions } from '../db/schema.js';
+import { NOTIFICATION_COPY, NOTIFICATION_READ_SOCKET_EVENT } from '@jornada/shared';
+import { initialTheme } from '../platform/tenants.js';
+import { notifications, pushSubscriptions, sessions } from '../db/schema.js';
 import { rooms } from '../realtime/types.js';
 import { type TestApp, type TestUser, buildTestApp } from '../../test/helpers.js';
 import { DefaultNotifier } from './notifier.js';
@@ -131,6 +132,33 @@ describe('notifications API', () => {
     expect(t.push.forUser(patient.id)).toHaveLength(1);
     expect(t.push.forUser(patient.id)[0]!.message).toMatchObject({ title: 'Nova mensagem', body: 'Olá!', url: '/mensagens', tag: 'chat' });
   });
+
+  it('a clinic overrides the texts of a server notification through theme.copy (WL-7)', async () => {
+    const theme = initialTheme('Clínica Aurora');
+    const tenant = await t.factory.tenant({
+      theme: { ...theme, copy: { 'notify.agenda.reschedule.kept.title': 'Seu horário continua de pé', 'notify.agenda.reschedule.kept.body': '{appointment} na {clinic}: {when}.{note}' } },
+    });
+    const other = await t.factory.tenant();
+    const patient = await t.factory.patient(tenant);
+    const elsewhere = await t.factory.patient(other);
+    const input = {
+      type: 'agenda.reschedule.kept',
+      title: 'Horário mantido',
+      body: 'Primeira consulta: amanhã, 10:00.',
+      vars: { appointment: 'Primeira consulta', when: 'amanhã, 10:00', note: '' },
+    };
+    await t.core.notify.notify({ tenantId: tenant.id, userIds: [patient.id], ...input });
+    await t.core.notify.notify({ tenantId: other.id, userIds: [elsewhere.id], ...input });
+
+    const [mine] = await t.db.select().from(notifications).where(eq(notifications.userId, patient.id));
+    expect(mine).toMatchObject({ title: 'Seu horário continua de pé', body: 'Primeira consulta na Clínica Aurora: amanhã, 10:00.' });
+    expect(t.push.forUser(patient.id)[0]!.message).toMatchObject({ title: 'Seu horário continua de pé' });
+    // Other clinics (no override) keep the module's text.
+    const [theirs] = await t.db.select().from(notifications).where(eq(notifications.userId, elsewhere.id));
+    expect(theirs).toMatchObject({ title: 'Horário mantido', body: 'Primeira consulta: amanhã, 10:00.' });
+    // Every registered type is a real notification of a module, with title/body defaults.
+    expect(NOTIFICATION_COPY.find((e) => e.type === 'agenda.reschedule.kept')?.vars).toEqual(['appointment', 'when', 'note']);
+  });
 });
 
 describe('WebPushSender', () => {
@@ -149,8 +177,11 @@ describe('WebPushSender', () => {
     const other = await t.factory.tenant();
     const user = await t.factory.patient(tenant);
     const foreign = await t.factory.patient(other);
+    const userSession = await t.core.auth.createUserSession({ id: user.id, tenantId: tenant.id, role: 'patient' });
+    const foreignSession = await t.core.auth.createUserSession({ id: foreign.id, tenantId: other.id, role: 'patient' });
+    const sessionOf = (userId: string) => (userId === user.id ? userSession.sessionId : foreignSession.sessionId);
     const add = (tenantId: string, userId: string, name: string) =>
-      t.db.insert(pushSubscriptions).values({ tenantId, userId, endpoint: `${FCM}${name}`, ...keys }).returning();
+      t.db.insert(pushSubscriptions).values({ tenantId, userId, sessionId: sessionOf(userId), endpoint: `${FCM}${name}`, ...keys }).returning();
     await add(tenant.id, user.id, 'ok');
     await add(tenant.id, user.id, 'gone');
     await add(tenant.id, user.id, 'missing');
@@ -184,6 +215,30 @@ describe('WebPushSender', () => {
       throw new Error('network down');
     });
     await expect(failing.sendToUsers(tenant.id, [user.id], { title: 'x', body: 'y' })).resolves.toBeUndefined();
+  });
+
+  it('only delivers to subscriptions whose session is still active (E2E-1)', async () => {
+    const tenant = await t.factory.tenant();
+    const user = await t.factory.patient(tenant);
+    const live = await t.core.auth.createUserSession({ id: user.id, tenantId: tenant.id, role: 'patient' });
+    const dead = await t.core.auth.createUserSession({ id: user.id, tenantId: tenant.id, role: 'patient' });
+    const expired = await t.core.auth.createUserSession({ id: user.id, tenantId: tenant.id, role: 'patient' });
+    await t.db.insert(pushSubscriptions).values([
+      { tenantId: tenant.id, userId: user.id, sessionId: live.sessionId, endpoint: `${FCM}live`, ...keys },
+      { tenantId: tenant.id, userId: user.id, sessionId: dead.sessionId, endpoint: `${FCM}revoked`, ...keys },
+      { tenantId: tenant.id, userId: user.id, sessionId: expired.sessionId, endpoint: `${FCM}expired`, ...keys },
+      { tenantId: tenant.id, userId: user.id, sessionId: null, endpoint: `${FCM}legacy`, ...keys },
+    ]);
+    // Revoked/expired directly in the database (no listener ran): delivery must still skip them.
+    await t.db.update(sessions).set({ revokedAt: new Date() }).where(eq(sessions.id, dead.sessionId));
+    await t.db.update(sessions).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(sessions.id, expired.sessionId));
+    const calls: string[] = [];
+    const sender = new WebPushSender(t.db, config, t.app.log, async (subscription) => {
+      calls.push(subscription.endpoint.slice(FCM.length));
+      return { statusCode: 201 };
+    });
+    await sender.sendToUsers(tenant.id, [user.id], { title: 'Resultado do exame', body: 'Ligue para a clínica' });
+    expect(calls).toEqual(['live']);
   });
 
   it('keeps payloads under the Web Push size limit', () => {

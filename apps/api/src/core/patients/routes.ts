@@ -8,14 +8,14 @@ import {
   PatientListResponseSchema,
   UpdatePatientBodySchema,
 } from '@jornada/shared';
-import { auditActor } from '../audit/index.js';
+import { auditActor, auditPatientRead, searchAuditMetadata } from '../audit/index.js';
 import { isUniqueViolation, pgErrorConstraint } from '../db/client.js';
 import { patientProfiles, users } from '../db/schema.js';
 import { AppError, Errors } from '../http/errors.js';
 import { requirePermission } from '../http/guards.js';
 import type { ZodFastifyInstance } from '../modules/types.js';
 import { assertEmailAvailable, inviteUser, tenantLinkBaseUrl } from '../users/service.js';
-import { getPatient, listPatients, patientToDto } from './service.js';
+import { getPatient, listPatients, patientToDto, patientToListItemDto } from './service.js';
 
 const read = requirePermission('patients.read');
 const write = requirePermission('patients.write');
@@ -30,7 +30,7 @@ function cpfConflict(err: unknown): never {
   throw err;
 }
 
-/** Patients CRUD for the clinic team (`/api/patients`). Every read of a record is audited (LGPD). */
+/** Patients CRUD for the clinic team (`/api/patients`). Every read — record, list and search — is audited (LGPD). */
 export async function patientRoutes(app: ZodFastifyInstance): Promise<void> {
   const core = app.core;
 
@@ -46,7 +46,13 @@ export async function patientRoutes(app: ZodFastifyInstance): Promise<void> {
     async (request) => {
       const { page, pageSize, q, status } = request.query;
       const { items, total } = await listPatients(core.db, request.tenant.id, { page, pageSize, q, status });
-      return { items: items.map(patientToDto), total, page, pageSize };
+      // LGPD: list/search reads are audited (ids returned, never the typed text).
+      await auditPatientRead(core.audit, request, {
+        action: 'patient.list',
+        entity: 'user',
+        metadata: { page, pageSize, status: status ?? null, total, ...searchAuditMetadata(q, items.map((i) => i.user.id)) },
+      });
+      return { items: items.map(patientToListItemDto), total, page, pageSize };
     },
   );
 
@@ -140,10 +146,11 @@ export async function patientRoutes(app: ZodFastifyInstance): Promise<void> {
       const result = await inviteUser(core, { user: record.user, baseUrl: await tenantLinkBaseUrl(core, request), createdBy: request.user.id });
       await core.audit.log({
         ...auditActor(request),
-        action: 'patient.invite',
+        // An active account gets a recovery link instead of an invite (SEC-4).
+        action: result.recovery ? 'patient.recovery_issued' : 'patient.invite',
         entity: 'user',
         entityId: record.user.id,
-        metadata: { emailed: result.emailed, whatsapp: result.whatsappUrl !== null },
+        metadata: { emailed: result.emailed, whatsapp: result.whatsappUrl !== null, staffVisibleLink: result.inviteUrl !== null },
       });
       return result;
     },
@@ -169,6 +176,7 @@ export async function patientRoutes(app: ZodFastifyInstance): Promise<void> {
     async (request) => {
       const tenantId = request.tenant.id;
       const record = await load(tenantId, request.params.id);
+      if (record.profile?.anonymizedAt) throw new AppError(409, 'ALREADY_ANONYMIZED', 'Um paciente anonimizado não pode ser reativado.');
       await core.db
         .update(users)
         .set({ status: record.user.passwordHash ? 'active' : 'invited' })

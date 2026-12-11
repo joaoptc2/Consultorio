@@ -5,7 +5,7 @@ import type { CoreContext } from '../context.js';
 import { INVITE_TTL_MS, avatarUrl } from '../auth/service.js';
 import { type UserRow, tenantDomains, users } from '../db/schema.js';
 import { AppError, Errors } from '../http/errors.js';
-import { inviteEmail, resolveEmailLogoUrl } from '../mail/templates.js';
+import { inviteEmail, passwordResetEmail, resolveEmailLogoUrl } from '../mail/templates.js';
 import { tenantPublicBaseUrl } from '../platform/tenants.js';
 import { normalizeHost } from '../tenancy/resolver.js';
 import { loadTenantTheme, themeCopy } from '../tenancy/theme.js';
@@ -110,6 +110,7 @@ export async function inviteUser(
 ): Promise<InviteResponse> {
   const { user } = input;
   if (user.status === 'disabled') throw new AppError(409, 'USER_DISABLED', 'Reative o usuário antes de enviar um convite.');
+  if (user.passwordHash) return issueRecoveryLink(core, input);
   const { token, expiresAt } = await core.auth.createUserToken({
     tenantId: user.tenantId,
     userId: user.id,
@@ -151,7 +152,47 @@ export async function inviteUser(
     }
   }
 
-  return { inviteUrl, whatsappUrl: whatsappUrl(user.phone, waText), expiresAt: expiresAt.toISOString(), emailed };
+  return { inviteUrl, recovery: false, whatsappUrl: whatsappUrl(user.phone, waText), expiresAt: expiresAt.toISOString(), emailed };
+}
+
+/** Validity of a recovery link issued by the team for an already-active account. */
+export const RECOVERY_TTL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * "Re-invite" of an account that was already activated = account recovery (SEC-4): a password
+ * reset link, never an invite, so accepting it records no consent. With SMTP the link goes only to
+ * the account's e-mail and the team never sees it (no silent takeover); without SMTP the team gets
+ * the link to deliver it (the only recovery channel then) — accepting it ends every session,
+ * notifies the account and is audited with who issued it.
+ */
+async function issueRecoveryLink(core: CoreContext, input: { user: UserRow; baseUrl: string; createdBy: string | null }): Promise<InviteResponse> {
+  const { user } = input;
+  const { token, expiresAt } = await core.auth.createUserToken({
+    tenantId: user.tenantId,
+    userId: user.id,
+    kind: 'password_reset',
+    createdBy: input.createdBy,
+    ttlMs: RECOVERY_TTL_MS,
+  });
+  const link = `${input.baseUrl.replace(/\/$/, '')}/redefinir-senha/${token}`;
+  const theme = await loadTenantTheme(core.db, user.tenantId);
+  if (core.mail.enabled && user.email) {
+    try {
+      const logoUrl = await resolveEmailLogoUrl(core.branding, user.tenantId, input.baseUrl);
+      const mail = passwordResetEmail({ theme, logoUrl }, { name: user.name, link, validMinutes: Math.round(RECOVERY_TTL_MS / 60_000) });
+      await core.mail.send({ to: user.email, subject: mail.subject, fromName: mail.fromName, text: mail.text, html: mail.html });
+      return { inviteUrl: null, recovery: true, whatsappUrl: null, expiresAt: expiresAt.toISOString(), emailed: true };
+    } catch (err) {
+      core.logger.error({ err, userId: user.id }, 'failed to e-mail recovery link');
+    }
+  }
+  const waText = themeCopy(
+    theme,
+    'recovery.whatsapp',
+    'Olá, {firstName}! Aqui é da {clinic}. Para criar uma nova senha no app, use este link (válido por 24 horas): {link}',
+    { firstName: firstName(user.name), name: user.name, clinic: theme.brand.name, link },
+  );
+  return { inviteUrl: link, recovery: true, whatsappUrl: whatsappUrl(user.phone, waText), expiresAt: expiresAt.toISOString(), emailed: false };
 }
 
 export function assertSameTenant(row: UserRow | null, tenantId: string, notFoundMessage: string): asserts row is UserRow {

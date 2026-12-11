@@ -48,6 +48,9 @@ describe('journey — demo seed', () => {
   it('reproduces the prototype data with dates relative to today', async () => {
     const { tenant, u } = await demoTenant();
     await seedJourneyDemo(createModuleContext(t.core, 'journey'), { id: tenant.id, slug: tenant.slug });
+    // E2E-7: MODULES.md names the seeded template “Mastopexia com prótese”.
+    const templates = await t.db.select({ name: journeyTemplates.name }).from(journeyTemplates).where(eq(journeyTemplates.tenantId, tenant.id));
+    expect(templates.map((r) => r.name).sort()).toEqual(['Lipoaspiração', 'Mastopexia com prótese']);
 
     const svc = t.core.services.require('journey');
     const summaries = await svc.getPatientSummaries(tenant.id, Object.values(u).map((x) => x.id));

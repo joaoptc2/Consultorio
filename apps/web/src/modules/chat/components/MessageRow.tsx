@@ -34,7 +34,7 @@ function pendingAttachments(pending: PendingMessageView): AttachmentView[] {
  * side (incoming → bottom-left, own → bottom-right), where the time/meta line sits.
  */
 const bubbleRadius = (viewer: Viewer, side: Side) =>
-  cn(viewer === 'patient' ? 'rounded-[1.125rem]' : 'rounded-[1rem]', side === 'in' ? 'rounded-bl-[0.25rem]' : 'rounded-br-[0.25rem]');
+  cn(viewer === 'patient' ? 'rounded-[min(1.125rem,var(--jr-radius-card))]' : 'rounded-[min(1rem,var(--jr-radius-card))]', side === 'in' ? 'rounded-bl-[min(0.25rem,var(--jr-radius-card))]' : 'rounded-br-[min(0.25rem,var(--jr-radius-card))]');
 
 /** Kebab with “Apagar mensagem” for the author's own recent messages. */
 function MessageMenu({ onDelete, visible }: { onDelete: () => void; visible: boolean }) {
@@ -43,7 +43,7 @@ function MessageMenu({ onDelete, visible }: { onDelete: () => void; visible: boo
     <RadixMenu.Root modal={false}>
       <RadixMenu.Trigger
         className={cn(
-          'flex size-9 shrink-0 items-center justify-center self-center rounded-full text-text-muted transition-opacity hover:bg-surface-muted hover:text-text',
+          'flex size-9 shrink-0 items-center justify-center self-center rounded-control text-text-muted transition-opacity hover:bg-surface-muted hover:text-text',
           'focus-visible:opacity-100 data-[state=open]:opacity-100 group-hover:opacity-100',
           visible ? 'opacity-100' : 'opacity-0',
         )}
@@ -60,7 +60,7 @@ function MessageMenu({ onDelete, visible }: { onDelete: () => void; visible: boo
         >
           <RadixMenu.Item
             onSelect={onDelete}
-            className="flex min-h-10 cursor-pointer select-none items-center gap-2.5 rounded-[0.6rem] px-3 text-sm font-medium text-danger outline-none data-[highlighted]:bg-surface-muted"
+            className="flex min-h-10 cursor-pointer select-none items-center gap-2.5 rounded-[min(0.6rem,var(--jr-radius-input))] px-3 text-sm font-medium text-danger outline-none data-[highlighted]:bg-surface-muted"
           >
             <Trash2 className="size-4" aria-hidden="true" />
             {t('chat.message.delete')}
@@ -179,7 +179,7 @@ export const MessageRow = memo(function MessageRow({
           <button
             type="button"
             onClick={() => onRetry?.(pending.clientId)}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-text hover:bg-surface-muted"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-control px-3 text-xs font-semibold text-text hover:bg-surface-muted"
           >
             <RotateCcw className="size-3.5" aria-hidden="true" />
             {t('chat.message.retry')}
@@ -187,7 +187,7 @@ export const MessageRow = memo(function MessageRow({
           <button
             type="button"
             onClick={() => onDiscard?.(pending.clientId)}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-text-muted hover:bg-surface-muted hover:text-text"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-control px-3 text-xs font-semibold text-text-muted hover:bg-surface-muted hover:text-text"
           >
             <Trash2 className="size-3.5" aria-hidden="true" />
             {t('chat.message.discard')}

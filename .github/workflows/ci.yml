@@ -73,31 +73,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: ShellCheck dos scripts de deploy
-        run: shellcheck -x deploy/scripts/*.sh deploy/docker-entrypoint.sh
-
-      - name: Validar docker-compose.yml
-        working-directory: deploy
+      # Versão fixa: o ShellCheck do runner muda com a imagem do Ubuntu e versões novas
+      # trazem avisos novos. Para rodar igual na sua máquina:
+      #   docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.12.0 -x <arquivos>
+      - name: ShellCheck dos scripts de deploy (v0.12.0)
         run: |
-          cp .env.example .env
-          sed -i \
-            -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" \
-            -e "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -base64 48)|" \
-            -e "s|^APP_ENCRYPTION_KEY=.*|APP_ENCRYPTION_KEY=$(openssl rand -base64 32)|" \
-            -e "s/^TLS_ASK_TOKEN=.*/TLS_ASK_TOKEN=$(openssl rand -hex 32)/" \
-            .env
-          docker compose config --quiet
-          rm -f .env
+          docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.12.0 --version
+          docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.12.0 \
+            -x deploy/scripts/*.sh deploy/docker-entrypoint.sh .github/scripts/*.sh
 
-      - name: Validar Caddyfile
-        run: |
-          docker run --rm \
-            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
-            -e ACME_EMAIL=ci@example.com \
-            -e PLATFORM_HOST=plataforma.example.com \
-            -e TLS_ASK_TOKEN=ci \
-            -e UPLOAD_MAX_MB=15 \
-            caddy:2 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      # deploy.sh --check (valores do .env que derrubariam o app ou o Caddy),
+      # docker compose config e Caddyfile válido para todo UPLOAD_MAX_MB aceito.
+      - name: Validar .env, docker-compose.yml e Caddyfile
+        run: bash .github/scripts/check-deploy-config.sh
 
       - name: Configurar Docker Buildx
         uses: docker/setup-buildx-action@v3

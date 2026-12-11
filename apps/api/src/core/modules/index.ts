@@ -1,4 +1,4 @@
-export type { ApiModuleDefinition, ModuleContext, ModuleAccess, ZodFastifyInstance } from './types.js';
+export type { ApiModuleDefinition, ModuleContext, ModuleAccess, PatientDataInput, ZodFastifyInstance } from './types.js';
 export { defineModule } from './types.js';
 export { ModuleRegistry } from './registry.js';
 export { TenantModuleService, type TenantModuleState } from './state.js';

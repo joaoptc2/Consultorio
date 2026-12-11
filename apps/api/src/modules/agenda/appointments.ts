@@ -33,6 +33,7 @@ import {
   type AgendaTodayResponse,
   type AgendaUpdateAppointmentBodySchema,
   type Role,
+  effectiveGooglePrivacy,
   isStaffRole,
 } from '@jornada/shared';
 import type { z } from 'zod';
@@ -323,7 +324,7 @@ export class AppointmentService {
     const from = new Date(q.from);
     const to = new Date(q.to);
     assertRange(from, to);
-    const showTitles = (await this.settings(tenantId)).googleEventPrivacy === 'full';
+    const showTitles = effectiveGooglePrivacy(await this.settings(tenantId)) === 'full';
     const e = agendaExternalEvents;
     const conds: SQL[] = [eq(e.tenantId, tenantId), ne(e.status, 'cancelled'), lt(e.startsAt, to), gt(e.endsAt, from)];
     if (q.professionalId) conds.push(eq(e.professionalId, q.professionalId));
@@ -363,7 +364,7 @@ export class AppointmentService {
     ];
     if (excludeId) conds.push(ne(a.id, excludeId));
     const views = await loadAppointmentViews(db, tenantId, and(...conds));
-    const showTitles = (await this.settings(tenantId)).googleEventPrivacy === 'full';
+    const showTitles = effectiveGooglePrivacy(await this.settings(tenantId)) === 'full';
     const e = agendaExternalEvents;
     const external = await db
       .select()
@@ -448,6 +449,7 @@ export class AppointmentService {
     // Surgery of a patient: procedure and case from the journey module when available.
     let title = body.title ?? null;
     let caseId = patient ? (body.caseId ?? null) : null;
+    if (patient && caseId) await this.assertCase(tenantId, caseId, patient.id);
     if (patient && kind === 'surgery' && (!title || !caseId)) {
       const summary = await this.journeySummary(tenantId, patient.id);
       if (summary) {
@@ -526,7 +528,8 @@ export class AppointmentService {
       if (body.patientId) await this.assertPatient(tenantId, body.patientId, 'body.patientId');
       patientId = body.patientId;
       set.patientId = body.patientId;
-      if (!body.patientId) set.caseId = null;
+      // The case belongs to the previous patient: never carry it over (a new one may come in the body).
+      if (row.caseId) set.caseId = null;
       changed.push('patientId');
     }
     let type = current.typeName !== null && row.typeId ? { id: row.typeId, requiresConfirmation: current.requiresConfirmation, defaultDurationMin: null as number | null } : null;
@@ -564,8 +567,12 @@ export class AppointmentService {
         changed.push(key);
       }
     }
-    if (body.caseId !== undefined && body.caseId !== row.caseId) {
-      set.caseId = patientId ? body.caseId : null;
+    if (body.caseId !== undefined && (body.caseId !== row.caseId || set.patientId !== undefined)) {
+      const caseId = patientId ? body.caseId : null;
+      if (caseId && patientId) await this.assertCase(tenantId, caseId, patientId);
+      set.caseId = caseId;
+      if (caseId !== row.caseId) changed.push('caseId');
+    } else if (set.caseId === null && row.caseId) {
       changed.push('caseId');
     }
 
@@ -825,6 +832,7 @@ export class AppointmentService {
         type: 'agenda.reschedule.requested',
         title: 'Pedido de remarcação',
         body: `${patient.name} pediu para remarcar ${label} (${when}).`,
+        vars: { patient: patient.name, appointment: label, when },
         url: `${AGENDA_URLS.staff}?appointment=${id}`,
         data: { appointmentId: id, requestId: requestId!, patientId: patient.id },
         tag: `agenda-reschedule-${id}`,
@@ -838,7 +846,10 @@ export class AppointmentService {
         ...(body.preferredPeriods ? [`Períodos preferidos: ${body.preferredPeriods}`] : []),
         'A equipe vai responder por aqui.',
       ];
-      await this.safely('reschedule chat', () => chat.postMessage(tenantId, { patientId: patient.id, body: lines.join('\n'), senderType: 'system' }));
+      // Echo of the patient's own request: no bell/push (the team was notified above) and no unread badge for her.
+      await this.safely('reschedule chat', () =>
+        chat.postMessage(tenantId, { patientId: patient.id, body: lines.join('\n'), senderType: 'system', notify: false, readByPatient: true }),
+      );
     }
     const payload: AgendaRescheduleSocketPayload = { requestId: requestId!, appointmentId: id, status: 'open' };
     this.ctx.realtime.toStaff(tenantId, AGENDA_SOCKET_EVENTS.rescheduleRequest, payload);
@@ -977,6 +988,11 @@ export class AppointmentService {
             type: 'agenda.reschedule.kept',
             title: 'Horário mantido',
             body: `${viewLabel(fresh)}: ${whenAndWhere(fresh.row.startsAt, timezone, fresh.location?.name ?? null)}.${body.note ? ` ${body.note}` : ''}`,
+            vars: {
+              appointment: viewLabel(fresh),
+              when: whenAndWhere(fresh.row.startsAt, timezone, fresh.location?.name ?? null),
+              note: body.note ? ` ${body.note}` : '',
+            },
             url: AGENDA_URLS.patient,
             data: { appointmentId: fresh.row.id },
             tag: `agenda-appointment-${fresh.row.id}`,
@@ -1118,6 +1134,7 @@ export class AppointmentService {
       type: 'agenda.reminder',
       title: `Lembrete: ${label}`,
       body: `${day}${whenAndWhere(view.row.startsAt, timezone, view.location?.name ?? null)}.${pending ? ' Toque para confirmar sua presença.' : ''}`,
+      vars: { appointment: label, day, when: whenAndWhere(view.row.startsAt, timezone, view.location?.name ?? null), hint: pending ? ' Toque para confirmar sua presença.' : '' },
       url: AGENDA_URLS.patient,
       data: { appointmentId: view.row.id, pendingConfirmation: pending },
       tag: `agenda-reminder-${view.row.id}`,
@@ -1126,9 +1143,11 @@ export class AppointmentService {
     const chat = this.ctx.services.get('chat');
     if (chat && (await this.ctx.modules.isEnabled(tenantId, 'chat'))) {
       try {
+        // The reminder notification above is the alert; the chat copy must not create a second one.
         const posted = await chat.postMessage(tenantId, {
           patientId: patient.id,
           body: text,
+          notify: false,
           ...(opts.senderId ? { senderType: 'staff' as const, senderId: opts.senderId } : { senderType: 'system' as const }),
         });
         chatMessageId = posted.messageId;
@@ -1250,6 +1269,7 @@ export class AppointmentService {
           type: 'agenda.appointment.cancelled_in_google',
           title: 'Agendamento cancelado no Google Agenda',
           body: `${viewLabel(view)}${view.patient ? ` · ${view.patient.name}` : ''} (${whenAndWhere(row.startsAt, timezone, null)}) foi removido do Google Agenda e cancelado no app.`,
+          vars: { appointment: viewLabel(view), patient: view.patient?.name ?? '', when: whenAndWhere(row.startsAt, timezone, null) },
           url: `${AGENDA_URLS.staff}?appointment=${row.id}`,
           data: { appointmentId: row.id },
         }),
@@ -1321,6 +1341,7 @@ export class AppointmentService {
         type,
         title,
         body: `${label} — ${when}.${suffix}`,
+        vars: { appointment: label, when, hint: suffix },
         url: AGENDA_URLS.patient,
         data: { appointmentId: view.row.id },
         tag: `agenda-appointment-${view.row.id}`,
@@ -1333,6 +1354,17 @@ export class AppointmentService {
       await fn();
     } catch (err) {
       this.ctx.logger.error({ err, what }, 'agenda side effect failed');
+    }
+  }
+
+  /** `caseId` must be a journey case of this tenant and of this patient (SEC-11). */
+  private async assertCase(tenantId: string, caseId: string, patientId: string): Promise<void> {
+    const journey = this.ctx.services.get('journey');
+    const ok = journey ? await journey.caseBelongsToPatient(tenantId, caseId, patientId) : false;
+    if (!ok) {
+      throw new AppError(400, AGENDA_ERROR_CODES.invalidCase, 'A jornada informada não pertence a este paciente.', [
+        { path: 'body.caseId', message: 'Jornada inválida para este paciente' },
+      ]);
     }
   }
 

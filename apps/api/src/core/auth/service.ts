@@ -1,8 +1,8 @@
-import { and, eq, gt, isNull, ne, or } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, ne, or } from 'drizzle-orm';
 import { type AuthUserDto, type MeResponse, type Role, permissionsForRole } from '@jornada/shared';
 import { randomToken, sha256 } from '../crypto/index.js';
 import type { Db } from '../db/client.js';
-import { type PlatformAdminRow, type UserRow, platformAdmins, sessions, userTokens, users } from '../db/schema.js';
+import { type PlatformAdminRow, type UserRow, platformAdmins, sessions, tenants, userTokens, users } from '../db/schema.js';
 import { AppError } from '../http/errors.js';
 import type { TenantContext } from '../tenancy/types.js';
 import { PLATFORM_REFRESH_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS, type TokenService } from './jwt.js';
@@ -20,6 +20,20 @@ export interface SessionMeta {
   userAgent?: string | null;
   ip?: string | null;
 }
+
+export interface RevokedSession {
+  id: string;
+  tenantId: string | null;
+  userId: string | null;
+}
+
+export interface SessionsRevokedEvent {
+  sessions: RevokedSession[];
+  /** Set by `revokeAllUserSessions` (also covers data bound to no session, e.g. legacy push subscriptions). */
+  allOfUser?: { tenantId: string; userId: string; exceptSessionId: string | null };
+}
+
+export type SessionsRevokedListener = (event: SessionsRevokedEvent) => void | Promise<void>;
 
 export interface IssuedSession {
   sessionId: string;
@@ -184,24 +198,32 @@ export class AuthService {
   }
 
   async revokeSession(sessionId: string): Promise<void> {
-    await this.db
+    const revoked = await this.db
       .update(sessions)
       .set({ revokedAt: new Date() })
-      .where(and(eq(sessions.id, sessionId), isNull(sessions.revokedAt)));
+      .where(and(eq(sessions.id, sessionId), isNull(sessions.revokedAt)))
+      .returning({ id: sessions.id, tenantId: sessions.tenantId, userId: sessions.userId });
+    await this.emitRevoked({ sessions: revoked });
   }
 
   /** Revokes the session that owns this refresh token (logout without a valid access token). */
   async revokeByRefreshToken(refreshToken: string | undefined): Promise<void> {
     if (!refreshToken || refreshToken.length > 200) return;
     const hash = sha256(refreshToken);
-    await this.db
+    const revoked = await this.db
       .update(sessions)
       .set({ revokedAt: new Date() })
-      .where(and(or(eq(sessions.refreshHash, hash), eq(sessions.previousRefreshHash, hash)), isNull(sessions.revokedAt)));
+      .where(and(or(eq(sessions.refreshHash, hash), eq(sessions.previousRefreshHash, hash)), isNull(sessions.revokedAt)))
+      .returning({ id: sessions.id, tenantId: sessions.tenantId, userId: sessions.userId });
+    await this.emitRevoked({ sessions: revoked });
   }
 
+  /**
+   * Revokes every session of a user (optionally keeping the current one: password change). Used on
+   * disable, password change/reset, invite re-acceptance and role change.
+   */
   async revokeAllUserSessions(tenantId: string, userId: string, exceptSessionId?: string): Promise<void> {
-    await this.db
+    const revoked = await this.db
       .update(sessions)
       .set({ revokedAt: new Date() })
       .where(
@@ -211,7 +233,50 @@ export class AuthService {
           isNull(sessions.revokedAt),
           ...(exceptSessionId ? [ne(sessions.id, exceptSessionId)] : []),
         ),
+      )
+      .returning({ id: sessions.id, tenantId: sessions.tenantId, userId: sessions.userId });
+    await this.emitRevoked({ sessions: revoked, allOfUser: { tenantId, userId, exceptSessionId: exceptSessionId ?? null } });
+  }
+
+  private readonly revokeListeners: SessionsRevokedListener[] = [];
+
+  /**
+   * Registers a listener for revoked sessions (the core closes their sockets and deletes their push
+   * subscriptions). Listeners must not throw; errors are swallowed so revocation always completes.
+   */
+  onSessionsRevoked(listener: SessionsRevokedListener): void {
+    this.revokeListeners.push(listener);
+  }
+
+  private async emitRevoked(event: SessionsRevokedEvent): Promise<void> {
+    if (event.sessions.length === 0 && !event.allOfUser) return;
+    for (const listener of this.revokeListeners) {
+      try {
+        await listener(event);
+      } catch {
+        // Revocation itself already happened; listeners log their own failures.
+      }
+    }
+  }
+
+  /** Ids of the given sessions that are still valid (not revoked/expired, active user and tenant). */
+  async validSessionIds(sessionIds: string[]): Promise<Set<string>> {
+    if (sessionIds.length === 0) return new Set();
+    const rows = await this.db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .innerJoin(users, eq(users.id, sessions.userId))
+      .innerJoin(tenants, eq(tenants.id, users.tenantId))
+      .where(
+        and(
+          inArray(sessions.id, sessionIds),
+          isNull(sessions.revokedAt),
+          gt(sessions.expiresAt, new Date()),
+          eq(users.status, 'active'),
+          eq(tenants.status, 'active'),
+        ),
       );
+    return new Set(rows.map((r) => r.id));
   }
 
   // ------------------------------------------------------------------ platform admins
@@ -330,7 +395,11 @@ export class AuthService {
    * Finds a usable token of the tenant. Throws 404 INVITE_INVALID (unknown/used/other tenant or
    * disabled user) or 410 INVITE_EXPIRED.
    */
-  async findUserToken(tenantId: string, token: string, kind: UserTokenKind): Promise<{ tokenId: string; expiresAt: Date; user: UserRow }> {
+  async findUserToken(
+    tenantId: string,
+    token: string,
+    kind: UserTokenKind,
+  ): Promise<{ tokenId: string; expiresAt: Date; user: UserRow; createdBy: string | null }> {
     const invalid = new AppError(
       404,
       'INVITE_INVALID',
@@ -351,7 +420,7 @@ export class AuthService {
         kind === 'invite' ? 'Este convite expirou. Peça um novo convite à clínica.' : 'Este link expirou. Solicite uma nova redefinição.',
       );
     }
-    return { tokenId: row.token.id, expiresAt: row.token.expiresAt, user: row.user };
+    return { tokenId: row.token.id, expiresAt: row.token.expiresAt, user: row.user, createdBy: row.token.createdBy };
   }
 
   /** Marks a token as used (atomic: returns false when it was already consumed). */

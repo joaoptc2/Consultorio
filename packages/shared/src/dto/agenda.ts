@@ -71,14 +71,44 @@ export const AgendaAppointmentOriginSchema = z.enum(AGENDA_APPOINTMENT_ORIGINS);
 export type AgendaAppointmentOrigin = z.infer<typeof AgendaAppointmentOriginSchema>;
 
 /**
- * What goes into the Google event title/description:
- * - `full`: type, procedure and patient name (+ procedure in the description);
- * - `name_and_type`: patient name + appointment type (default);
- * - `type_only`: only the appointment type (no personal data leaves the app).
+ * What goes into the Google event title/description (Google is a third party, outside Brazil):
+ * - `full`: type, procedure and patient name, phone, location address and admission time;
+ * - `name_and_type`: patient name + appointment type;
+ * - `type_only` (default, privacy by design): only the appointment type, no personal data.
+ * The two modes with personal data only take effect after a clinic admin acknowledges the LGPD
+ * notice (`googleEventPrivacyAck`, PUT /api/m/agenda/google/privacy, audited).
  */
 export const AGENDA_GOOGLE_PRIVACY_MODES = ['full', 'name_and_type', 'type_only'] as const;
 export const AgendaGooglePrivacySchema = z.enum(AGENDA_GOOGLE_PRIVACY_MODES);
 export type AgendaGooglePrivacy = z.infer<typeof AgendaGooglePrivacySchema>;
+
+/** Version of the LGPD notice shown before sending patient data to Google (bump when the text changes). */
+export const AGENDA_GOOGLE_PRIVACY_NOTICE_VERSION = 1;
+
+/** Who acknowledged sending patient data to Google, for which mode and notice version (server-stamped). */
+export const AgendaGooglePrivacyAckSchema = z.object({
+  mode: z.enum(['name_and_type', 'full']),
+  userId: z.string(),
+  userName: z.string(),
+  at: z.string(),
+  noticeVersion: z.number().int(),
+});
+export type AgendaGooglePrivacyAck = z.infer<typeof AgendaGooglePrivacyAckSchema>;
+
+const PRIVACY_LEVEL: Record<AgendaGooglePrivacy, number> = { type_only: 0, name_and_type: 1, full: 2 };
+
+/**
+ * Mode actually applied to Google events: a mode with personal data counts only when an admin
+ * acknowledged at least that level of disclosure for the current notice; otherwise `type_only`
+ * (also covers values written by the platform or before the acknowledgement existed).
+ */
+export function effectiveGooglePrivacy(settings: { googleEventPrivacy: AgendaGooglePrivacy; googleEventPrivacyAck?: AgendaGooglePrivacyAck | null }): AgendaGooglePrivacy {
+  const mode = settings.googleEventPrivacy;
+  if (mode === 'type_only') return mode;
+  const ack = settings.googleEventPrivacyAck;
+  if (!ack || ack.noticeVersion < AGENDA_GOOGLE_PRIVACY_NOTICE_VERSION || PRIVACY_LEVEL[ack.mode] < PRIVACY_LEVEL[mode]) return 'type_only';
+  return mode;
+}
 
 export const AGENDA_RESCHEDULE_STATUSES = ['open', 'resolved'] as const;
 export const AgendaRescheduleStatusSchema = z.enum(AGENDA_RESCHEDULE_STATUSES);
@@ -120,6 +150,10 @@ export const AGENDA_ERROR_CODES = {
   conflict: 'AGENDA_CONFLICT',
   invalidTransition: 'AGENDA_INVALID_STATUS',
   rescheduleDisabled: 'AGENDA_RESCHEDULE_DISABLED',
+  /** `caseId` is not a journey case of the appointment's patient in this clinic. */
+  invalidCase: 'AGENDA_INVALID_CASE',
+  /** A Google privacy mode with personal data was chosen without acknowledging the LGPD notice. */
+  privacyAckRequired: 'AGENDA_PRIVACY_ACK_REQUIRED',
   googleNotConfigured: 'GOOGLE_NOT_CONFIGURED',
   googleNotConnected: 'GOOGLE_NOT_CONNECTED',
   googleError: 'GOOGLE_ERROR',
@@ -151,7 +185,9 @@ export const AgendaSettingsSchema = z
       .max(4)
       .default([24])
       .transform((hours) => [...new Set(hours)].sort((a, b) => b - a)),
-    googleEventPrivacy: AgendaGooglePrivacySchema.default('name_and_type'),
+    googleEventPrivacy: AgendaGooglePrivacySchema.default('type_only'),
+    /** Set only by PUT /api/m/agenda/google/privacy (never by the generic settings routes of the clinic). */
+    googleEventPrivacyAck: AgendaGooglePrivacyAckSchema.nullable().default(null),
     /** Patients may ask to reschedule from the app. */
     patientCanReschedule: z.boolean().default(true),
   })
@@ -167,16 +203,11 @@ export interface AgendaPublicSettings {
   patientCanReschedule: boolean;
 }
 
-/** Every setting can be edited by the clinic admin (PUT /api/admin/modules/agenda/settings). */
-export const AGENDA_CLINIC_EDITABLE_SETTINGS = [
-  'weekDays',
-  'dayStart',
-  'dayEnd',
-  'slotMinutes',
-  'reminderHoursBefore',
-  'googleEventPrivacy',
-  'patientCanReschedule',
-] as const;
+/**
+ * Settings the clinic admin edits with PUT /api/admin/modules/agenda/settings. The Google privacy
+ * mode has its own endpoint (PUT /api/m/agenda/google/privacy), which requires the LGPD acknowledgement.
+ */
+export const AGENDA_CLINIC_EDITABLE_SETTINGS = ['weekDays', 'dayStart', 'dayEnd', 'slotMinutes', 'reminderHoursBefore', 'patientCanReschedule'] as const;
 
 // ---------------------------------------------------------------------------------------------
 // Shared pieces
@@ -719,15 +750,40 @@ export const AgendaGoogleStatusDtoSchema = z.object({
   /** Appointments waiting to be sent / failed. */
   pendingCount: z.number().int(),
   errorCount: z.number().int(),
+  /** Mode applied to the events (`type_only` until an admin acknowledges a mode with personal data). */
   privacy: AgendaGooglePrivacySchema,
+  /** Mode chosen in the settings (may differ from `privacy` while not acknowledged). */
+  privacyRequested: AgendaGooglePrivacySchema,
+  privacyAck: AgendaGooglePrivacyAckSchema.nullable(),
   connections: z.array(AgendaGoogleConnectionDtoSchema),
   links: z.array(AgendaGoogleLinkDtoSchema),
 });
 export type AgendaGoogleStatusDto = z.infer<typeof AgendaGoogleStatusDtoSchema>;
 
+/**
+ * `PUT /google/privacy` (clinic admin): modes with personal data require `acknowledged: true` (the
+ * admin read the LGPD notice of version AGENDA_GOOGLE_PRIVACY_NOTICE_VERSION). Returns the status.
+ */
+export const AgendaGooglePrivacyBodySchema = z.object({ mode: AgendaGooglePrivacySchema, acknowledged: z.boolean().default(false) });
+export type AgendaGooglePrivacyBody = z.input<typeof AgendaGooglePrivacyBodySchema>;
+
 /** `POST /google/connect` → open `url` (Google consent screen) in the same tab. */
 export const AgendaGoogleConnectResponseSchema = z.object({ url: z.string() });
 export type AgendaGoogleConnectResponse = z.infer<typeof AgendaGoogleConnectResponseSchema>;
+
+/**
+ * Last step of the OAuth flow (SEC-9): the callback sends the browser back to the settings page
+ * with `?google=finish&code&state`; the page posts them here with the session that started the
+ * flow. A different browser/session (e.g. a victim who got the consent link) is refused.
+ */
+export const AgendaGoogleFinishBodySchema = z.object({ code: z.string().min(1).max(2048), state: z.string().min(1).max(4096) });
+export type AgendaGoogleFinishBody = z.infer<typeof AgendaGoogleFinishBodySchema>;
+export const AgendaGoogleFinishResponseSchema = z.object({
+  result: z.enum(['connected', 'error']),
+  /** Error code when `result` is `error` (`session_mismatch`, `expired`, `exchange_failed`…). */
+  reason: z.string().nullable(),
+});
+export type AgendaGoogleFinishResponse = z.infer<typeof AgendaGoogleFinishResponseSchema>;
 
 export const AgendaGoogleCalendarDtoSchema = z.object({
   id: z.string(),

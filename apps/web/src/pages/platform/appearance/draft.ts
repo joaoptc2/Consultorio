@@ -5,13 +5,19 @@
  */
 import {
   DEFAULT_THEME_COLORS,
+  EVENT_TEXT_COLORS,
+  type EventTextColorId,
+  NOTIFICATION_COPY,
   type ThemeColorKey,
   type ThemeConfig,
   ThemeConfigSchema,
   type ThemeCssVars,
   buildGoogleFontsUrl,
+  contrastRatio,
   defaultTheme,
   googleFontsHref,
+  mixOklab,
+  notificationCopyKey,
   themeToCssVars,
 } from '@jornada/shared';
 import type { KnownI18nKey } from '@/core/i18n';
@@ -43,49 +49,33 @@ export const CONTRAST_PAIRS: readonly { fg: ThemeColorKey; bg: ThemeColorKey; mi
   { fg: 'eventSurgeryFg', bg: 'eventSurgery', min: 4.5 },
 ];
 
-function parseColor(value: string): [number, number, number] | null {
-  const v = value.trim();
-  const hex = /^#([0-9a-f]{3,8})$/i.exec(v)?.[1];
-  if (hex) {
-    if (hex.length === 3 || hex.length === 4) return [0, 1, 2].map((i) => parseInt(hex[i]! + hex[i]!, 16)) as [number, number, number];
-    if (hex.length === 6 || hex.length === 8) return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
-    return null;
-  }
-  const rgb = /^rgba?\(\s*([\d.]+)\s*[, ]\s*([\d.]+)\s*[, ]\s*([\d.]+)/i.exec(v);
-  if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])].map((n) => Math.min(255, Math.max(0, n))) as [number, number, number];
-  return null;
-}
+export { contrastRatio };
 
-function luminance([r, g, b]: [number, number, number]): number {
-  const channel = (c: number) => {
-    const s = c / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-}
-
-/** WCAG contrast ratio between two colors (hex or rgb()); null when a value can't be parsed (e.g. hsl()). */
-export function contrastRatio(a: string, b: string): number | null {
-  const ca = parseColor(a);
-  const cb = parseColor(b);
-  if (!ca || !cb) return null;
-  const [hi, lo] = [luminance(ca), luminance(cb)].sort((x, y) => y - x) as [number, number];
-  return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
-}
+/** A theme color, or a text color the UI derives from the theme (agenda event texts). */
+export type ContrastSubject = ThemeColorKey | EventTextColorId;
 
 export interface ContrastWarning {
-  fg: ThemeColorKey;
+  fg: ContrastSubject;
   bg: ThemeColorKey;
   ratio: number;
   min: number;
 }
 
-/** Pairs below their minimum ratio (shown as warnings — the operator may still save). */
+/**
+ * Pairs below their minimum ratio (shown as warnings — the operator may still save). Besides the
+ * direct pairs, checks the agenda event texts derived with `color-mix` (EVENT_TEXT_COLORS), which
+ * become unreadable when a dark base keeps light event backgrounds.
+ */
 export function contrastWarnings(colors: Record<ThemeColorKey, string>): ContrastWarning[] {
   const out: ContrastWarning[] = [];
   for (const pair of CONTRAST_PAIRS) {
     const ratio = contrastRatio(colors[pair.fg], colors[pair.bg]);
     if (ratio !== null && ratio < pair.min) out.push({ ...pair, ratio });
+  }
+  for (const spec of EVENT_TEXT_COLORS) {
+    const fg = mixOklab(colors[spec.mix], spec.weight, colors[spec.base]);
+    const ratio = fg ? contrastRatio(fg, colors[spec.bg]) : null;
+    if (ratio !== null && ratio < spec.min) out.push({ fg: spec.id, bg: spec.bg, ratio, min: spec.min });
   }
   return out;
 }
@@ -463,6 +453,17 @@ export const SERVER_TEXT_KEYS: readonly KnownI18nKey[] = [
     defaultText: 'Recebemos um pedido para redefinir a sua senha no app da {clinic}. Clique no botão abaixo para criar uma nova senha.',
     source: 'core',
   },
+  {
+    key: 'recovery.whatsapp',
+    defaultText: 'Olá, {firstName}! Aqui é da {clinic}. Para criar uma nova senha no app, use este link (válido por 24 horas): {link}',
+    source: 'core',
+  },
+  { key: 'password_changed.email.subject', defaultText: 'Sua senha foi alterada — {clinic}', source: 'core' },
+  // Notifications sent by the server (in-app list + push): `notify.<type>.title|body` (WL-7).
+  ...NOTIFICATION_COPY.flatMap((entry): KnownI18nKey[] => [
+    { key: notificationCopyKey(entry.type, 'title'), defaultText: entry.title, source: entry.source },
+    { key: notificationCopyKey(entry.type, 'body'), defaultText: entry.body, source: entry.source },
+  ]),
 ];
 
 /** Prefixes not shown to clinics (platform panel, boot screens before the theme loads). */

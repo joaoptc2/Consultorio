@@ -23,7 +23,7 @@ export function Badge({ tone = 'neutral', size = 'md', className, ...props }: Ba
   return (
     <span
       className={cn(
-        'inline-flex max-w-full items-center gap-1 rounded-full font-semibold leading-tight',
+        'inline-flex max-w-full items-center gap-1 rounded-control font-semibold leading-tight',
         size === 'sm' ? 'px-2.5 py-0.5 text-[0.6875rem]' : 'px-3 py-1 text-xs',
         tones[tone],
         className,
@@ -33,7 +33,7 @@ export function Badge({ tone = 'neutral', size = 'md', className, ...props }: Ba
   );
 }
 
-/** Small numeric badge for nav items (accent circle). Renders nothing for 0/undefined. */
+/** Small numeric badge for nav items (accent circle). Renders nothing for 0/undefined. `label` = screen-reader text. */
 export function CountBadge({ count, className, label }: { count: number | undefined; className?: string; label?: string }) {
   if (!count || count <= 0) return null;
   return (
@@ -42,9 +42,9 @@ export function CountBadge({ count, className, label }: { count: number | undefi
         'inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-[0.6875rem] font-bold leading-none text-accent-fg',
         className,
       )}
-      aria-label={label}
     >
-      {count > 99 ? '99+' : count}
+      <span aria-hidden={label ? true : undefined}>{count > 99 ? '99+' : count}</span>
+      {label ? <span className="sr-only">{label}</span> : null}
     </span>
   );
 }

@@ -40,14 +40,18 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-/** Patient area ("/"): team members are sent to "/painel". */
+/** Core pages that exist in both areas: a team member opening the patient path lands on the team one. */
+const STAFF_EQUIVALENT: Record<string, string> = { '/notificacoes': `${STAFF_HOME}/notificacoes` };
+
+/** Patient area ("/"): team members are sent to "/painel" (or the team version of the page). */
 export function RequirePatient({ children }: { children: ReactNode }) {
   const { status, isStaff, refetch } = useAuth();
+  const location = useLocation();
   const loginTo = useLoginRedirect(LOGIN_PATH);
   if (status === 'loading') return <FullPageSpinner />;
   if (status === 'error') return <SessionCheckFailed onRetry={() => void refetch()} />;
   if (status === 'anonymous') return <Navigate to={loginTo} replace />;
-  if (isStaff) return <Navigate to={STAFF_HOME} replace />;
+  if (isStaff) return <Navigate to={STAFF_EQUIVALENT[location.pathname] ?? STAFF_HOME} replace />;
   return <>{children}</>;
 }
 

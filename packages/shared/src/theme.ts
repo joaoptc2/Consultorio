@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isDarkColor } from './color.js';
 
 /**
  * White-label theme of a tenant.
@@ -235,6 +236,29 @@ export function parseThemeSafe(input: unknown): ThemeConfig {
   return ThemeConfigSchema.parse(repaired);
 }
 
+/**
+ * `dark` when the theme background is dark. Drives `color-scheme` (native controls: radios, date
+ * and time pickers, scrollbars) and the iOS status bar style (`black-translucent` vs `default`).
+ */
+export function themeColorScheme(theme: Pick<ThemeConfig, 'colors'>): 'light' | 'dark' {
+  return isDarkColor(theme.colors.bg) ? 'dark' : 'light';
+}
+
+/**
+ * Text colors the agenda derives from the theme with CSS
+ * `color-mix(in oklab, var(--jr-<mix>) <weight>%, var(--jr-<base>))` over the event background
+ * (`modules/agenda/components/parts.tsx`). Listed here so the appearance editor checks their
+ * contrast with the same math (`mixOklab`).
+ */
+export const EVENT_TEXT_COLORS = [
+  { id: 'eventConsultText', bg: 'eventConsult', mix: 'info', weight: 45, base: 'text', min: 4.5 },
+  { id: 'eventConsultDetail', bg: 'eventConsult', mix: 'info', weight: 70, base: 'textMuted', min: 4.5 },
+  { id: 'eventReturnText', bg: 'eventReturn', mix: 'accent', weight: 32, base: 'text', min: 4.5 },
+  { id: 'eventReturnDetail', bg: 'eventReturn', mix: 'accent', weight: 60, base: 'text', min: 4.5 },
+] as const satisfies readonly { id: string; bg: ThemeColorKey; mix: ThemeColorKey; weight: number; base: ThemeColorKey; min: number }[];
+
+export type EventTextColorId = (typeof EVENT_TEXT_COLORS)[number]['id'];
+
 export type CssVarName = `--jr-${string}`;
 export type ThemeCssVars = Record<CssVarName, string>;
 
@@ -252,6 +276,7 @@ function kebab(key: string): string {
  * - typography: `--jr-font-sans`, `--jr-font-heading`, `--jr-base-size`
  * - shape: `--jr-radius-card`, `--jr-radius-control`, `--jr-radius-input`
  * - wordmark: `--jr-wordmark-letter-spacing`, `--jr-wordmark-weight`, `--jr-wordmark-transform`
+ * - `--jr-color-scheme`: `light` | `dark` (from the background, see `themeColorScheme`)
  */
 export function themeToCssVars(theme: ThemeConfig): ThemeCssVars {
   const vars: ThemeCssVars = {};
@@ -267,6 +292,7 @@ export function themeToCssVars(theme: ThemeConfig): ThemeCssVars {
   vars['--jr-wordmark-letter-spacing'] = theme.brand.wordmark.letterSpacing;
   vars['--jr-wordmark-weight'] = String(theme.brand.wordmark.weight);
   vars['--jr-wordmark-transform'] = theme.brand.wordmark.uppercase ? 'uppercase' : 'none';
+  vars['--jr-color-scheme'] = themeColorScheme(theme);
   return vars;
 }
 
@@ -303,4 +329,27 @@ export function buildGoogleFontsUrl(
     });
   if (parts.length === 0) return null;
   return `${GOOGLE_FONTS_ORIGIN}/css2?${parts.join('&')}&display=swap`;
+}
+
+/** Key in `theme.copy` that overrides the initials of the default app icon (1–3 characters). */
+export const ICON_INITIALS_COPY_KEY = 'pwa.iconInitials';
+
+/**
+ * Initials of the default (generated) app icon, drawn in `primaryFg` over `primary`:
+ * `theme.copy['pwa.iconInitials']` when set, otherwise the first letter of the first two words of
+ * `brand.shortName` (falling back to `brand.name`). Shared by the API icon generator and the
+ * appearance editor preview so both show the same icon.
+ */
+export function iconInitials(theme: Pick<ThemeConfig, 'copy' | 'brand'>): string {
+  const override = theme.copy[ICON_INITIALS_COPY_KEY]?.trim();
+  if (override) return [...override.toLocaleUpperCase('pt-BR')].slice(0, 3).join('');
+  const fromWords = (text: string): string =>
+    text
+      .split(/[\s\-_.]+/)
+      .map((w) => [...w].find((ch) => /[\p{L}\p{N}]/u.test(ch)) ?? '')
+      .filter(Boolean)
+      .slice(0, 2)
+      .join('')
+      .toLocaleUpperCase('pt-BR');
+  return fromWords(theme.brand.shortName) || fromWords(theme.brand.name) || '•';
 }

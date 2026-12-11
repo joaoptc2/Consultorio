@@ -1,9 +1,10 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
-import { NOTIFICATION_SOCKET_EVENT, type NotificationDto, type Role } from '@jornada/shared';
+import { NOTIFICATION_SOCKET_EVENT, type NotificationDto, type Role, notificationCopyKey } from '@jornada/shared';
 import type { Db } from '../db/client.js';
 import { type NotificationRow, notifications, users } from '../db/schema.js';
 import type { Realtime } from '../realtime/types.js';
+import { fillTemplate, loadTenantTheme } from '../tenancy/theme.js';
 import type { PushSender } from './push.js';
 
 export interface NotifyInput {
@@ -25,6 +26,12 @@ export interface NotifyInput {
   tag?: string;
   /** Users to skip (e.g. the author of a message). */
   excludeUserIds?: string[];
+  /**
+   * Placeholders of this notification for a clinic override of its texts (WL-7):
+   * `theme.copy['notify.<type>.title' | 'notify.<type>.body']` replace `title`/`body` when set, filled
+   * with these values plus `{clinic}` (brand name). Keys are listed in `NOTIFICATION_COPY` (shared).
+   */
+  vars?: Record<string, string>;
 }
 
 export interface NotifyResult {
@@ -58,9 +65,10 @@ export class DefaultNotifier implements Notifier {
     private readonly logger: FastifyBaseLogger,
   ) {}
 
-  async notify(input: NotifyInput): Promise<NotifyResult> {
-    const recipients = await this.resolveRecipients(input);
+  async notify(original: NotifyInput): Promise<NotifyResult> {
+    const recipients = await this.resolveRecipients(original);
     if (recipients.length === 0) return { userIds: [], notifications: [] };
+    const input = await this.withClinicCopy(original);
 
     const rows = await this.db
       .insert(notifications)
@@ -96,6 +104,25 @@ export class DefaultNotifier implements Notifier {
       }
     }
     return { userIds: recipients, notifications: dtos };
+  }
+
+  /** Applies the clinic's text overrides for this notification type (`theme.copy`), if any. */
+  private async withClinicCopy(input: NotifyInput): Promise<NotifyInput> {
+    try {
+      const theme = await loadTenantTheme(this.db, input.tenantId);
+      const title = theme.copy[notificationCopyKey(input.type, 'title')];
+      const body = theme.copy[notificationCopyKey(input.type, 'body')];
+      if (title === undefined && body === undefined) return input;
+      const vars = { clinic: theme.brand.name, ...(input.vars ?? {}) };
+      return {
+        ...input,
+        title: title?.trim() ? fillTemplate(title, vars) : input.title,
+        body: body?.trim() ? fillTemplate(body, vars) : input.body,
+      };
+    } catch (err) {
+      this.logger.warn({ err, type: input.type }, 'notification copy override skipped');
+      return input;
+    }
   }
 
   private async resolveRecipients(input: NotifyInput): Promise<string[]> {

@@ -37,7 +37,7 @@ export default function InvitePage() {
   if (token.length >= 10 && invite.isPending) return <PageSpinner />;
 
   if (token.length < 10 || invite.isError || !invite.data) {
-    const expired = isApiError(invite.error) && invite.error.code === 'INVITE_EXPIRED';
+    const expired = isApiError(invite.error) && (invite.error.code === 'INVITE_EXPIRED' || invite.error.code === 'INVITE_ACCOUNT_ACTIVE');
     return (
       <EmptyState
         icon={LinkIcon}
@@ -66,7 +66,8 @@ export default function InvitePage() {
     try {
       const me = await api.post<MeResponse>(endpoints.auth.acceptInvite(token), {
         password,
-        ...(view.requiresConsent ? { acceptTerms: true } : {}),
+        // The versions shown on this page: a newer one published meanwhile answers 409.
+        ...(view.requiresConsent ? { acceptTerms: true, documents: view.documents } : {}),
       });
       setSession(me);
       navigate(homePathForRole(me.user.role), { replace: true });
@@ -75,6 +76,12 @@ export default function InvitePage() {
       if (isApiError(error) && error.code === 'VALIDATION_ERROR') {
         const fe = error.fieldErrors;
         setErrors({ password: fe.password, terms: fe.acceptTerms });
+      }
+      if (isApiError(error) && error.code === 'LEGAL_VERSION_CHANGED') {
+        setTerms(false);
+        await invite.refetch();
+        setFormError(t('auth.invite.versionChanged'));
+        return;
       }
       setFormError(errorMessage(error, t('common.error.generic')));
     }
@@ -107,6 +114,16 @@ export default function InvitePage() {
           error={errors.confirm}
           required
         />
+        {view.requiresConsent ? (
+          <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            <Link to="/termos" target="_blank" rel="noopener" className="font-semibold text-primary underline underline-offset-4">
+              {t('auth.invite.readTerms')}
+            </Link>
+            <Link to="/privacidade" target="_blank" rel="noopener" className="font-semibold text-primary underline underline-offset-4">
+              {t('auth.invite.readPrivacy')}
+            </Link>
+          </p>
+        ) : null}
         {view.requiresConsent ? (
           <Checkbox
             checked={terms}

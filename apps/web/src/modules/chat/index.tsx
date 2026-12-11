@@ -82,7 +82,7 @@ export const chatWebModule = defineWebModule({
     routes: [{ path: 'mensagens/*', element: <InboxPage /> }],
     dashboardStats: [{ id: 'chat.unanswered', order: 40, Component: UnansweredStat }],
     patientTabs: [{ id: 'chat', label: 'chat.tab.label', order: 20, Component: PatientChatTab }],
-    settings: [{ id: 'chat.settings', label: 'chat.settings.nav', order: 20, path: 'mensagens', Component: ChatSettingsPage }],
+    settings: [{ id: 'chat.settings', label: 'chat.settings.nav', order: 20, path: 'mensagens', Component: ChatSettingsPage, editsModuleSettings: true }],
   },
   platform: { settingsPanel: PlatformSettingsPanel },
   slots: {

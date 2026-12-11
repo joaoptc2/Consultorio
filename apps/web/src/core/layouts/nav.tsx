@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useMatches } from 'react-router';
+import { useT } from '../i18n/I18nProvider';
 import type { Translate } from '../i18n/translator';
 import type { NavItem, RouteLayoutHandle } from '../modules/types';
 import { CountBadge } from '../ui/Badge';
@@ -14,6 +15,12 @@ function HookBadge({ useBadge, render }: { useBadge: () => number | undefined; r
   return <>{render(count)}</>;
 }
 
+/** Accent count with a pluralised screen-reader label (“1 novo”, “3 novos”). */
+function DefaultBadge({ count }: { count: number | undefined }) {
+  const t = useT();
+  return <CountBadge count={count} label={count ? t.plural('nav.badge', count) : undefined} />;
+}
+
 /** Calls `item.useBadge` (a hook) inside its own component, keeping hook order stable. */
 export function NavItemBadge({
   item,
@@ -22,7 +29,7 @@ export function NavItemBadge({
   item: NavItem;
   render?: (count: number | undefined) => ReactNode;
 }) {
-  const r = render ?? ((count: number | undefined) => <CountBadge count={count} />);
+  const r = render ?? ((count: number | undefined) => <DefaultBadge count={count} />);
   if (!item.useBadge) return null;
   return <HookBadge useBadge={item.useBadge} render={r} />;
 }

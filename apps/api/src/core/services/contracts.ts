@@ -42,6 +42,8 @@ export interface JourneyService {
   getPatientSummary(tenantId: string, patientId: string): Promise<JourneyPatientSummary | null>;
   /** Batch version for lists (avoid N+1). Patients without a current case are absent from the map. */
   getPatientSummaries(tenantId: string, patientIds: string[]): Promise<Map<string, JourneyPatientSummary>>;
+  /** True when `caseId` is a case of this tenant that belongs to `patientId` (any status). */
+  caseBelongsToPatient(tenantId: string, caseId: string, patientId: string): Promise<boolean>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -54,10 +56,20 @@ export interface ChatPostMessageInput {
   /** `staff` requires `senderId` (a staff user of the tenant); `system` messages have no sender. */
   senderType: 'staff' | 'system';
   senderId?: string | null;
+  /**
+   * Bell + push for the patient (default true). Modules that already send their own notification
+   * for the same event (agenda reminders, reschedule requests) pass `false`: one event, one alert.
+   */
+  notify?: boolean;
+  /**
+   * The message echoes something the patient just did herself (e.g. her reschedule request): it is
+   * marked as read by the patient, so it creates no unread badge.
+   */
+  readByPatient?: boolean;
 }
 
 export interface ChatService {
-  /** Posts into the patient's conversation (created if missing), with realtime + push like any message. */
+  /** Posts into the patient's conversation (created if missing), with realtime and — unless `notify: false` — bell + push. */
   postMessage(tenantId: string, input: ChatPostMessageInput): Promise<{ conversationId: string; messageId: string }>;
   getUnreadForPatient(tenantId: string, patientId: string): Promise<number>;
   getConversationIdForPatient(tenantId: string, patientId: string): Promise<string | null>;

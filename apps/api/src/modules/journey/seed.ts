@@ -30,6 +30,7 @@ import {
   journeyTemplates,
 } from './schema.js';
 import { JourneyTemplates } from './templates.js';
+import { DEMO_MARIANA_SURGERY_DAYS, demoMarianaAnesthesiaOffset } from '../../core/demo/dates.js';
 import { formatDayMonth, localDateAt } from './time.js';
 
 // ------------------------------------------------------------------------------------------------
@@ -254,8 +255,9 @@ function fadelCatalog(): CatalogSpec {
       {
         key: 'breast',
         body: {
-          name: 'Cirurgia de mama',
-          description: 'Mastopexia, prótese e combinadas (mom makeover).',
+          // MODULES.md: seed template “Mastopexia com prótese” (also the default of the other breast procedures).
+          name: 'Mastopexia com prótese',
+          description: 'Mastopexia com prótese; serve também para prótese de mama e mom makeover.',
           stages: stages('a equipe médica', -6, true),
           tasks: [...PRE_TASKS_BREAST, ...POST_TASKS_BREAST],
           exams: EXAMS,
@@ -337,13 +339,15 @@ interface CaseSpec {
 
 const HOSPITAL = 'Hospital Vila Serena · Av. Brigadeiro, 1200';
 
-function fadelCases(): CaseSpec[] {
+function fadelCases(now: Date, tz: string): CaseSpec[] {
   return [
     {
       patient: 'mariana',
       surgeon: 'samir',
       procedure: 'Mastopexia com prótese',
-      surgeryDay: 8,
+      surgeryDay: DEMO_MARIANA_SURGERY_DAYS,
+      // Same day as the agenda appointment and the chat message (core/demo/dates.ts).
+      manualStages: { 'Avaliação anestésica': [demoMarianaAnesthesiaOffset(now, tz), 10, 0] },
       status: 'pre_op',
       admissionTime: '06:00',
       location: HOSPITAL,
@@ -485,7 +489,6 @@ export async function seedJourneyDemo(ctx: ModuleContext, tenant: { id: string; 
   const domain = new JourneyDomain(ctx);
   const catalog = new JourneyTemplates(ctx.db);
   const spec = tenant.slug === 'aurora' ? auroraCatalog() : fadelCatalog();
-  const caseSpecs = tenant.slug === 'fadel' ? fadelCases() : tenant.slug === 'aurora' ? auroraCases() : [];
 
   const templateIds = new Map<string, string>();
   for (const t of spec.templates) {
@@ -510,6 +513,7 @@ export async function seedJourneyDemo(ctx: ModuleContext, tenant: { id: string; 
   const admin = people.find((u) => u.role === 'admin') ?? null;
   const tz = await domain.timezone(tenantId);
   const now = new Date();
+  const caseSpecs = tenant.slug === 'fadel' ? fadelCases(now, tz) : tenant.slug === 'aurora' ? auroraCases() : [];
 
   for (const spec of caseSpecs) {
     const patient = byLocal.get(spec.patient);

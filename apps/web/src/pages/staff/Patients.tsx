@@ -1,4 +1,4 @@
-import type { PatientDto, UserStatus } from '@jornada/shared';
+import type { PatientListItemDto, UserStatus } from '@jornada/shared';
 import { Plus, Search, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -83,7 +83,7 @@ export default function PatientsPage() {
   const query = usePatients({ page, pageSize: PAGE_SIZE, q: urlQ.trim() || undefined, status: status === 'all' ? undefined : status });
   const data = query.data;
 
-  const columns = useMemo<DataTableColumn<PatientDto>[]>(
+  const columns = useMemo<DataTableColumn<PatientListItemDto>[]>(
     () => [
       {
         id: 'name',

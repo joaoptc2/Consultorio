@@ -112,7 +112,7 @@ function CountdownBox({ c }: { c: JourneyPatientCaseDto }) {
       break;
   }
   return (
-    <div className="flex size-16 shrink-0 flex-col items-center justify-center rounded-[1rem] bg-primary-fg/10 text-primary-fg">
+    <div className="flex size-16 shrink-0 flex-col items-center justify-center rounded-[min(1rem,var(--jr-radius-card))] bg-primary-fg/10 text-primary-fg">
       <span className="sr-only">{label}</span>
       <span aria-hidden="true" className="flex flex-col items-center">
         <span className="text-[1.625rem] font-bold leading-none">{value}</span>
@@ -140,7 +140,7 @@ function HeroCard({ c }: { c: JourneyPatientCaseDto }) {
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <SectionLabel tone="inherit">{t('journey.hero.procedure')}</SectionLabel>
-          <h2 className="mt-1.5 break-words font-sans text-[1.25rem] font-bold leading-[1.2]">{c.procedureName}</h2>
+          <h2 className="mt-1.5 break-words font-heading text-[1.25rem] font-bold leading-[1.2]">{c.procedureName}</h2>
           {c.surgeon ? <p className="mt-1 text-[0.9375rem] text-primary-fg/75">{c.surgeon.name}</p> : null}
         </div>
         <CountdownBox c={c} />
@@ -193,7 +193,7 @@ function TodoCard({ c }: { c: JourneyPatientCaseDto }) {
       />
       {count === 0 ? (
         <div className="flex items-center gap-3.5">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-[0.75rem] bg-success-soft text-success">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-[min(0.75rem,var(--jr-radius-input))] bg-success-soft text-success">
             <CircleCheck className="size-5" strokeWidth={1.75} aria-hidden="true" />
           </span>
           <div className="min-w-0">
@@ -207,7 +207,7 @@ function TodoCard({ c }: { c: JourneyPatientCaseDto }) {
             const Icon = TODO_ICONS[todoVisual(item)];
             return (
               <li key={item.id} className="flex items-center gap-3.5">
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-[0.75rem] bg-accent-soft text-accent">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-[min(0.75rem,var(--jr-radius-input))] bg-accent-soft text-accent">
                   <Icon className="size-5" strokeWidth={1.75} aria-hidden="true" />
                 </span>
                 <div className="min-w-0 flex-1">
@@ -276,7 +276,7 @@ function JourneyTimeline({ c }: { c: JourneyPatientCaseDto }) {
   const tz = useTimezone();
   return (
     <section aria-labelledby="journey-timeline-title">
-      <h2 id="journey-timeline-title" className="font-sans text-base font-bold leading-tight">
+      <h2 id="journey-timeline-title" className="font-heading text-base font-bold leading-tight">
         {t('journey.timeline.title')}
       </h2>
       <Timeline className="mt-4" aria-label={t('journey.timeline.title')}>
@@ -310,13 +310,13 @@ function HomeSkeleton() {
         <Skeleton className="h-7 w-56" />
         <Skeleton className="h-7 w-36" />
       </div>
-      <Skeleton className="h-[12.5rem] rounded-card!" />
-      <Skeleton className="h-44 rounded-card!" />
+      <Skeleton className="h-[12.5rem] rounded-card" />
+      <Skeleton className="h-44 rounded-card" />
       <div className="flex flex-col gap-4">
         <Skeleton className="h-5 w-32" />
         {[0, 1, 2].map((i) => (
           <div key={i} className="flex gap-3.5">
-            <Skeleton className="size-6 rounded-full!" />
+            <Skeleton className="size-6 rounded-full" />
             <div className="flex flex-1 flex-col gap-1.5">
               <Skeleton className="h-4 w-2/3" />
               <Skeleton className="h-3.5 w-1/2" />

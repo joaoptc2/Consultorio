@@ -2,12 +2,14 @@ import { asc, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ChatConversationSummary, ChatStats } from '@jornada/shared';
 import { createModuleContext } from '../../core/context.js';
-import { users } from '../../core/db/schema.js';
+import { notifications, users } from '../../core/db/schema.js';
+import { demoMarianaAnesthesiaOffset } from '../../core/demo/dates.js';
 import { type TestApp, type TestTenant, buildTestApp } from '../../test/helpers.js';
 import { chatModule } from './index.js';
 import { chatConversations, chatMessages, chatQuickReplies } from './schema.js';
 import { DEMO_QUICK_REPLIES } from './seed.js';
 import { BASE } from './test-utils.js';
+import { initialTheme } from '../../core/platform/tenants.js';
 
 describe('chat — demo seed', () => {
   let t: TestApp;
@@ -25,7 +27,11 @@ describe('chat — demo seed', () => {
 
   /** Tenant shaped like the demo clinic (users found by the local part of their e-mail). */
   async function demoTenant(): Promise<{ tenant: TestTenant; staffHeaders: Record<string, string>; ids: Record<DemoKey, string> }> {
-    const tenant = await t.factory.tenant({ name: 'Fadel Clinic', modules: { chat: { enabled: true, settings: { teamName: 'Equipe Fadel' } } } });
+    const tenant = await t.factory.tenant({
+      name: 'Fadel Clinic',
+      theme: initialTheme('Fadel Clinic'),
+      modules: { chat: { enabled: true, settings: { teamName: 'Equipe Fadel' } } },
+    });
     const domain = `${tenant.slug}.demo`;
     const admin = await t.factory.admin(tenant, { name: 'Marta Siqueira', email: `admin@${domain}` });
     const ana = await t.factory.staff(tenant, { name: 'Ana Ribeiro', email: `ana@${domain}`, jobTitle: 'Atendimento' });
@@ -61,12 +67,12 @@ describe('chat — demo seed', () => {
     expect(conversations).toHaveLength(5);
     expect(new Set(conversations.map((c) => c.patientId))).toEqual(new Set([ids.mariana, ids.carla, ids.juliana, ids.beatriz, ids.fernanda]));
     const messages = await t.db.select().from(chatMessages).where(eq(chatMessages.tenantId, tenant.id));
-    expect(messages).toHaveLength(16);
+    expect(messages).toHaveLength(15);
     expect(messages.every((m) => m.createdAt.getTime() <= before)).toBe(true);
     expect(new Set(messages.filter((m) => m.senderType === 'staff').map((m) => m.senderId))).toEqual(new Set([ids.ana, ids.samir]));
 
     const stats = (await t.app.inject({ method: 'GET', url: `${BASE}/stats`, headers: staffHeaders })).json() as ChatStats;
-    expect(stats).toMatchObject({ awaitingReply: 5, unreadConversations: 3, unreadMessages: 3, openConversations: 5, byChannel: { app: 5, whatsapp: 0 } });
+    expect(stats).toMatchObject({ awaitingReply: 4, unreadConversations: 3, unreadMessages: 3, openConversations: 5, byChannel: { app: 4, whatsapp: 0 } });
 
     const inbox = (await t.app.inject({ method: 'GET', url: `${BASE}/conversations`, headers: staffHeaders })).json();
     const items = inbox.items as ChatConversationSummary[];
@@ -76,18 +82,16 @@ describe('chat — demo seed', () => {
     expect([...times].sort((a, b) => b - a)).toEqual(times);
     expect(items.filter((c) => c.unreadCount > 0).map((c) => c.patient.name).sort()).toEqual(['Beatriz Lima', 'Carla Mendes', 'Juliana Prado']);
 
-    // Mariana's view: Ana · Atendimento and the doctor by full name, nothing unread.
+    // Mariana's view (prototype screens 1 and 3): Ana · Atendimento and the doctor by full name; the
+    // doctor's message is unread and rang the bell once (E2E-11).
     const [mariana] = await t.db.select().from(users).where(eq(users.id, ids.mariana));
     const page = (await t.app.inject({ method: 'GET', url: `${BASE}/me/messages`, headers: await t.login(mariana!) })).json();
-    expect(page.items.map((m: { senderLabel: string }) => m.senderLabel)).toEqual([
-      'Ana · Atendimento',
-      'Mariana',
-      'Ana · Atendimento',
-      'Dr. Samir Fádels',
-      'Mariana',
-    ]);
+    expect(page.items.map((m: { senderLabel: string }) => m.senderLabel)).toEqual(['Ana · Atendimento', 'Mariana', 'Ana · Atendimento', 'Dr. Samir Fádels']);
     const conv = (await t.app.inject({ method: 'GET', url: `${BASE}/me/conversation`, headers: await t.login(mariana!) })).json();
-    expect(conv).toMatchObject({ unreadCount: 0, team: { name: 'Equipe Fadel', initials: 'FC' } });
+    expect(conv).toMatchObject({ unreadCount: 1, team: { name: 'Equipe Fadel', initials: 'FC' } });
+    const bell = await t.db.select().from(notifications).where(eq(notifications.userId, ids.mariana));
+    expect(bell).toHaveLength(1);
+    expect(bell[0]).toMatchObject({ type: 'chat.message', title: 'Dr. Samir Fádels', url: '/mensagens', readAt: null });
   });
 
   it('shifts conversations that would end in the future (seed early in the morning)', async () => {
@@ -102,8 +106,10 @@ describe('chat — demo seed', () => {
     expect(mariana!.lastMessageAt!.getTime()).toBe(now - 2 * 60_000);
     // Without the journey module Juliana's surgery is 6 days ahead (Wednesday).
     expect(messages.some((m) => m.body.includes('Que horas preciso chegar na quarta?'))).toBe(true);
-    // The exam date of the script is three days from the seed day.
-    expect(messages.some((m) => m.body.includes('13/12 às 10:00'))).toBe(true);
+    // The anesthetic evaluation is 3 days ahead (Sunday 13/12 here), moved to the previous working day,
+    // the same day the journey stage and the agenda appointment use (MV-5).
+    expect(messages.some((m) => m.body.includes('12/12 às 10:00'))).toBe(true);
+    expect(demoMarianaAnesthesiaOffset(new Date(), 'America/Sao_Paulo')).toBe(2);
   });
 
   it('skips patients that do not exist and seeds nothing without staff', async () => {

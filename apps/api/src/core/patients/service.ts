@@ -1,5 +1,5 @@
 import { and, asc, count, eq, ilike, or, type SQL } from 'drizzle-orm';
-import type { PatientDto, UserStatus } from '@jornada/shared';
+import type { PatientDto, PatientListItemDto, UserStatus } from '@jornada/shared';
 import { avatarUrl } from '../auth/service.js';
 import type { Db } from '../db/client.js';
 import { type PatientProfileRow, type UserRow, patientProfiles, users } from '../db/schema.js';
@@ -20,6 +20,21 @@ export function patientToDto({ user, profile }: PatientRecord): PatientDto {
     cpf: profile?.cpf ?? null,
     notes: profile?.notes ?? null,
     consentAt: profile?.consentAt ? profile.consentAt.toISOString() : null,
+    anonymizedAt: profile?.anonymizedAt ? profile.anonymizedAt.toISOString() : null,
+    avatarUrl: avatarUrl(user.avatarFileId),
+    lastLoginAt: user.lastLoginAt ? user.lastLoginAt.toISOString() : null,
+    createdAt: user.createdAt.toISOString(),
+  };
+}
+
+/** List/search item: no CPF, birth date, notes or consent (see `PatientListItemDtoSchema`). */
+export function patientToListItemDto({ user }: PatientRecord): PatientListItemDto {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    phone: user.phone,
+    status: user.status as PatientListItemDto['status'],
     avatarUrl: avatarUrl(user.avatarFileId),
     lastLoginAt: user.lastLoginAt ? user.lastLoginAt.toISOString() : null,
     createdAt: user.createdAt.toISOString(),

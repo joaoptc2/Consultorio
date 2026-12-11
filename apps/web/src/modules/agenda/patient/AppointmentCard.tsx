@@ -51,7 +51,7 @@ export function AppointmentCard({ appointment, past, highlighted, confirming, on
     <a
       href={agendaPaths.meIcs(appointment.id)}
       download
-      className="-mr-1.5 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-surface-muted hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
+      className="-mr-1.5 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-text-muted transition-colors hover:bg-surface-muted hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
       aria-label={t('agenda.patient.addToCalendar')}
       title={t('agenda.patient.addToCalendar')}
     >
@@ -84,7 +84,7 @@ export function AppointmentCard({ appointment, past, highlighted, confirming, on
           className={cn('h-[3.6875rem] w-[3.4375rem]', past && !isSurgery && 'opacity-80')}
         />
         <div className="min-w-0 flex-1 pt-[0.1875rem]">
-          <h2 id={titleId} className="font-sans text-[0.9375rem] font-bold leading-5 text-text">
+          <h2 id={titleId} className="font-heading text-[0.9375rem] font-bold leading-5 text-text">
             {appointment.label}
           </h2>
           <p className="mt-0.5 text-[0.8125rem] leading-[1.1875rem] text-text-muted">{patientWhenLine(t, appointment, timeZone)}</p>

@@ -5,7 +5,7 @@ import { errorMessage, isApiError } from '@/core/api';
 import { useAuth } from '@/core/auth';
 import { useT } from '@/core/i18n';
 import { cn } from '@/core/lib/cn';
-import { useTenant } from '@/core/tenant';
+import { useBootstrap } from '@/core/tenant';
 import { Badge, Button, Card, EmptyState, ErrorState, Notice, Skeleton, useToast } from '@/core/ui';
 import { useChatAdminSettings, useSaveChatAdminSettings } from '../hooks/queries';
 import { ChatSettingsFields } from './ChatSettingsFields';
@@ -58,7 +58,7 @@ export default function ChatSettingsPage() {
 /** Module settings form: local draft, client validation, partial save of the changed keys. */
 function ChatSettingsForm() {
   const t = useT();
-  const tenant = useTenant();
+  const brand = useBootstrap().theme.brand;
   const toast = useToast();
   const query = useChatAdminSettings();
   const save = useSaveChatAdminSettings();
@@ -134,7 +134,7 @@ function ChatSettingsForm() {
         <Notice tone="warning">{t('chat.settings.unavailable')}</Notice>
       ) : (
         <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate className="flex flex-col gap-5">
-          <ChatSettingsFields value={draft} onChange={onChange} errors={errors} clinicName={tenant.name} disabled={save.isPending} />
+          <ChatSettingsFields value={draft} onChange={onChange} errors={errors} clinicName={brand.name} disabled={save.isPending} />
           {/* Sticky only while there is something to save, so it never covers the form otherwise. */}
           <div
             className={cn(

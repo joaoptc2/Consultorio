@@ -56,7 +56,14 @@ export function ThemeScope({
   return (
     <div
       className={className}
-      style={{ ...vars, fontFamily: 'var(--jr-font-sans)', color: 'var(--jr-text)', fontSize: 'var(--jr-base-size)', ...style }}
+      style={{
+        ...vars,
+        colorScheme: 'var(--jr-color-scheme)',
+        fontFamily: 'var(--jr-font-sans)',
+        color: 'var(--jr-text)',
+        fontSize: 'var(--jr-base-size)',
+        ...style,
+      }}
     >
       {children}
     </div>

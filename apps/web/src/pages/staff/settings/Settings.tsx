@@ -1,4 +1,4 @@
-import { ArrowUpRight, Blocks, Building2, History, type LucideIcon, Puzzle, Users } from 'lucide-react';
+import { ArrowUpRight, Blocks, Building2, History, type LucideIcon, Puzzle, ShieldCheck, Users } from 'lucide-react';
 import { Suspense, useMemo } from 'react';
 import { NavLink, Outlet } from 'react-router';
 import { useAuth } from '@/core/auth';
@@ -26,7 +26,7 @@ function SectionNavLink({ item }: { item: SectionLink }) {
       end={item.end}
       className={({ isActive }) =>
         cn(
-          'flex min-h-11 shrink-0 items-center gap-3 rounded-[0.75rem] px-3 text-[0.875rem] transition-colors',
+          'flex min-h-11 shrink-0 items-center gap-3 rounded-[min(0.75rem,var(--jr-radius-input))] px-3 text-[0.875rem] transition-colors',
           'whitespace-nowrap lg:whitespace-normal',
           isActive && !item.external ? 'bg-surface-muted font-semibold text-text' : 'font-medium text-text-muted hover:bg-surface-muted/60 hover:text-text',
         )
@@ -53,6 +53,7 @@ export function SettingsLayout() {
     { id: 'clinic', to: '/painel/configuracoes', label: t('settings.section.clinic'), icon: Building2, end: true },
     ...(can('staff.read') ? [{ id: 'team', to: '/painel/equipe', label: t('settings.section.team'), icon: Users, external: true }] : []),
     ...(can('audit.read') ? [{ id: 'audit', to: '/painel/configuracoes/auditoria', label: t('settings.section.audit'), icon: History }] : []),
+    ...(can('patients.privacy') ? [{ id: 'privacy', to: '/painel/configuracoes/privacidade', label: t('settings.section.privacy'), icon: ShieldCheck }] : []),
     { id: 'modules', to: '/painel/configuracoes/modulos', label: t('settings.section.modules'), icon: Blocks },
   ];
   const moduleLinks: SectionLink[] = entries.map((entry) => ({

@@ -41,7 +41,8 @@ export const journeyWebModule = defineWebModule({
       { path: 'orientacoes', element: <GuidancePage /> },
       { path: 'orientacoes/exames', element: <ExamsPage /> },
     ],
-    homeSections: [{ id: 'journey.home', order: 10, Component: JourneyHomeSection }],
+    // The section renders the greeting + phase headline (h1) in every state.
+    homeSections: [{ id: 'journey.home', order: 10, Component: JourneyHomeSection, greeting: true }],
   },
   staff: {
     routes: [{ path: 'jornada', element: <CasesPage /> }],

@@ -121,17 +121,26 @@ export function formatRelative(input: DateInput, timeZone = DEFAULT_TZ, now: Dat
   return formatDayMonth(d, timeZone);
 }
 
-/** First name ("Mariana Costa" → "Mariana"). */
-export function firstName(name: string | null | undefined): string {
-  return (name ?? '').trim().split(/\s+/)[0] ?? '';
+/** Leading honorifics that are not part of the person's name (“Dr.”, “Dra.”, “Prof.”, “Sra.”…). */
+const HONORIFIC = /^(dr|dra|dr\(a\)|drª|prof|profa|profª|sr|sra|srta|enf|enfa)\.?$/i;
+
+/** Words of a name without leading honorifics ("Dr. Samir Fádel" → ["Samir", "Fádel"]). */
+export function nameWords(name: string | null | undefined): string[] {
+  const words = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  let start = 0;
+  // Keep at least one word: a name that is only "Dra." stays as is.
+  while (start < words.length - 1 && HONORIFIC.test(words[start]!)) start++;
+  return words.slice(start);
 }
 
-/** Initials (max 2 letters): "Mariana Costa" → "MC", "Equipe Fadel" → "EF". */
+/** First name for greetings ("Mariana Costa" → "Mariana", "Dr. Samir Fádel" → "Samir"). */
+export function firstName(name: string | null | undefined): string {
+  return nameWords(name)[0] ?? '';
+}
+
+/** Initials (max 2 letters): "Mariana Costa" → "MC", "Equipe Fadel" → "EF", "Dr. Samir Fádel" → "SF". */
 export function initials(name: string | null | undefined): string {
-  const parts = (name ?? '')
-    .trim()
-    .split(/\s+/)
-    .filter((p) => p.length > 0 && !/^(d[aeo]s?|e)$/i.test(p));
+  const parts = nameWords(name).filter((p) => !/^(d[aeo]s?|e)$/i.test(p));
   if (parts.length === 0) return '?';
   const first = parts[0]!.charAt(0);
   const last = parts.length > 1 ? parts[parts.length - 1]!.charAt(0) : '';

@@ -34,7 +34,12 @@ export interface WebModuleDefinition {
   patient?: {
     routes?: RouteObject[]; // children of PatientLayout (root "/"), e.g. path "orientacoes"
     tabs?: NavItem[]; // bottom bar ("Início" belongs to the core, order 0)
-    homeSections?: { id: string; order: number; Component: ComponentType }[]; // patient Home blocks
+    /**
+     * Patient Home blocks. A block may render nothing (return null); when every block is empty the
+     * core shows its empty state. `greeting: true` = the block renders the page greeting and `<h1>`
+     * itself (journey), so the core hides its own “Olá, {nome}” heading.
+     */
+    homeSections?: { id: string; order: number; Component: ComponentType; greeting?: boolean }[];
   };
   staff?: {
     routes?: RouteObject[]; // children of StaffLayout ("/painel"), e.g. path "agenda"
@@ -42,7 +47,14 @@ export interface WebModuleDefinition {
     dashboardStats?: { id: string; order: number; Component: ComponentType }[]; // KPI cards of the dashboard
     dashboardPanels?: { id: string; order: number; area: 'main' | 'side'; Component: ComponentType }[];
     patientTabs?: { id: string; label: string; order: number; Component: ComponentType<{ patientId: string }> }[];
-    settings?: { id: string; label: string; order: number; path: string; Component: ComponentType }[]; // /painel/configuracoes/<path>
+    /**
+     * Pages under /painel/configuracoes/<path>. `editsModuleSettings: true` = the page edits every
+     * clinic-editable setting of the module (pt-BR labels, proper controls), so Configurações →
+     * Módulos links to it instead of rendering the generic form. Modules without such a page get
+     * the generic form, and must then label each clinic-editable key in i18n as
+     * `<module>.settings.<key>` (+ optional `.hint`) — docs/MODULES.md.
+     */
+    settings?: { id: string; label: string; order: number; path: string; Component: ComponentType; editsModuleSettings?: boolean }[];
   };
   platform?: { settingsPanel?: ComponentType<{ tenantId: string; settings: unknown; onChange(v: unknown): void }> };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- slot props differ per slot (see SlotName docs)

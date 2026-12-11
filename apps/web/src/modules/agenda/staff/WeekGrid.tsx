@@ -10,7 +10,7 @@ import { cn } from '@/core/lib/cn';
 import { Skeleton } from '@/core/ui';
 import { kindItemClasses } from '../components/parts';
 import { itemDetail, itemName, statusLabel } from '../lib/format';
-import { HOUR_PX, type GridWindow, gridHeight, hourMarks, itemBox, laneStyle, nowOffset } from '../lib/grid';
+import { HOUR_PX, type GridWindow, gridHeight, hourMarks, itemBox, nowOffset, placementStyle } from '../lib/grid';
 import { dayNumber, formatTimeOfDay, formatTimeRange, weekdayShort } from '../lib/time';
 import type { PlacedEntry, WeekLayout } from '../lib/week';
 
@@ -171,10 +171,10 @@ const GridItem = memo(function GridItem({
 }) {
   const t = useT();
   const { top, height } = itemBox({ startMin: placed.startMin, endMin: placed.endMin }, window);
-  const lane = laneStyle(placed.lane, placed.lanes, placed.nest);
-  // 5px from the column borders (prototype), 2px between side-by-side or nested items.
-  const leftGap = placed.lane === 0 && placed.nest === 0 ? 5 : 2;
-  const rightGap = placed.lane === placed.lanes - 1 ? 5 : 2;
+  const lane = placementStyle(placed);
+  // 5px from the column borders (prototype), 2px between side-by-side, nested or sub-column items.
+  const leftGap = placed.left <= 0.0001 ? 5 : 2;
+  const rightGap = placed.left + placed.width >= 0.9999 ? 5 : 2;
   const style: CSSProperties = {
     top,
     height,
@@ -189,7 +189,7 @@ const GridItem = memo(function GridItem({
     const title = placed.item.event.title;
     return (
       <div
-        className="absolute overflow-hidden rounded-[0.625rem] border border-border px-[0.4375rem] py-1 text-text-muted"
+        className="absolute overflow-hidden rounded-[min(0.625rem,var(--jr-radius-card))] border border-border px-[0.4375rem] py-1 text-text-muted"
         style={{ ...style, ...busyPattern, zIndex: placed.nest }}
         title={[t('agenda.grid.busy'), time, title, professional].filter(Boolean).join(' · ')}
       >
@@ -219,8 +219,11 @@ const GridItem = memo(function GridItem({
       onClick={() => onSelect(appointment.id)}
       aria-pressed={selected}
       aria-label={t('agenda.grid.itemLabel', { time, name, detail, status: statusLabel(t, appointment.status) })}
+      title={narrow ? `${time} · ${name}` : undefined}
       className={cn(
-        'absolute flex flex-col items-stretch justify-start overflow-hidden rounded-[0.625rem] px-[0.4375rem] text-left outline-none transition-shadow',
+        'absolute flex flex-col items-stretch justify-start overflow-hidden rounded-[min(0.625rem,var(--jr-radius-card))] text-left outline-none transition-shadow',
+        // Sub-columns (simultaneous nested items) are narrow: tighter padding keeps the time readable.
+        placed.subs > 1 ? 'px-1' : 'px-[0.4375rem]',
         compact ? 'py-0.5' : 'pb-[0.1875rem] pt-1',
         colors.box,
         selected
@@ -237,7 +240,9 @@ const GridItem = memo(function GridItem({
     >
       {compact ? (
         <span className="block truncate text-[0.6875rem] font-bold leading-[1.125rem]">
-          {startTime} <span className="text-[0.75rem]">{name}</span>
+          {/* Short and narrow: the time alone stays legible (name in the tooltip / accessible label). */}
+          {startTime}
+          {narrow ? null : <span className="text-[0.75rem]"> {name}</span>}
         </span>
       ) : (
         <>
@@ -274,7 +279,7 @@ function AllDayChip({ event, professional }: { event: AgendaExternalEventDto; pr
   const t = useT();
   const text = [event.title || t('agenda.grid.busyAllDay'), professional].filter(Boolean).join(' · ');
   return (
-    <span className="block truncate rounded-[0.5rem] border border-border px-2 py-1 text-[0.75rem] font-semibold text-text-muted" style={busyPattern} title={text}>
+    <span className="block truncate rounded-[min(0.5rem,var(--jr-radius-input))] border border-border px-2 py-1 text-[0.75rem] font-semibold text-text-muted" style={busyPattern} title={text}>
       {text}
     </span>
   );
@@ -290,7 +295,7 @@ function ColumnSkeleton({ window, seed }: { window: GridWindow; seed: string }) 
         .filter((b) => b.endMin <= window.endMin)
         .map((b) => {
           const box = itemBox(b, window);
-          return <Skeleton key={b.startMin} className="absolute inset-x-[5px] rounded-[0.625rem]" style={{ top: box.top, height: box.height }} />;
+          return <Skeleton key={b.startMin} className="absolute inset-x-[5px] rounded-[min(0.625rem,var(--jr-radius-card))]" style={{ top: box.top, height: box.height }} />;
         })}
     </>
   );

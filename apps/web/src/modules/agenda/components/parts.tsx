@@ -11,7 +11,9 @@ import { type KindFamily, kindFamily, statusLabel, statusTone } from '../lib/for
 
 /**
  * Item colors per kind family. Consultations/returns use the soft `event*` backgrounds with their
- * border token; their text is the theme text tinted with info/accent (no literal colors).
+ * border token; their text is the theme text tinted with info/accent (no literal colors). The
+ * `color-mix` recipes must match `EVENT_TEXT_COLORS` (@jornada/shared), which the appearance
+ * editor uses to warn about unreadable event text (checked by parts.test.ts).
  */
 export const KIND_ITEM_CLASSES: Record<KindFamily, { box: string; detail: string }> = {
   surgery: {
@@ -24,7 +26,7 @@ export const KIND_ITEM_CLASSES: Record<KindFamily, { box: string; detail: string
   },
   return: {
     box: 'border border-event-return-border bg-event-return text-[color:color-mix(in_oklab,var(--jr-accent)_32%,var(--jr-text))]',
-    detail: 'text-[color:color-mix(in_oklab,var(--jr-accent)_45%,var(--jr-text-muted))]',
+    detail: 'text-[color:color-mix(in_oklab,var(--jr-accent)_60%,var(--jr-text))]',
   },
   neutral: {
     box: 'border border-border bg-surface-muted text-text',
@@ -71,7 +73,7 @@ export function KindLegend({ className }: { className?: string }) {
     <ul aria-label={t('agenda.legend.label')} className={cn('flex flex-wrap items-center gap-x-[1.125rem] gap-y-1', className)}>
       {items.map((item) => (
         <li key={item.family} className="inline-flex items-center gap-1.5 text-[0.75rem] text-text-muted">
-          <span className={cn('size-[0.6875rem] shrink-0 rounded-[0.1875rem]', KIND_SWATCH_CLASSES[item.family])} aria-hidden="true" />
+          <span className={cn('size-[0.6875rem] shrink-0 rounded-[min(0.1875rem,var(--jr-radius-input))]', KIND_SWATCH_CLASSES[item.family])} aria-hidden="true" />
           {item.label}
         </li>
       ))}

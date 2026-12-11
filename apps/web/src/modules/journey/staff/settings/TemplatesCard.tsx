@@ -127,7 +127,7 @@ export function TemplatesCard({ onEdit }: { onEdit: (id: string) => void }) {
         <ul className="flex flex-col divide-y divide-border">
           {items.map((tpl) => (
             <li key={tpl.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-[0.75rem] bg-surface-muted text-text-muted" aria-hidden="true">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-[min(0.75rem,var(--jr-radius-input))] bg-surface-muted text-text-muted" aria-hidden="true">
                 <LayoutTemplate className="size-5" strokeWidth={1.75} />
               </span>
               <div className="min-w-0 flex-1">

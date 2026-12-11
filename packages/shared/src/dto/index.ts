@@ -12,3 +12,4 @@ export * from './admin.js';
 export * from './journey.js';
 export * from './chat.js';
 export * from './agenda.js';
+export * from './privacy.js';

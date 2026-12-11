@@ -20,15 +20,27 @@ export interface InviteLinkPanelProps {
  */
 export function InviteLinkPanel({ invite, name, timeZone, className }: InviteLinkPanelProps) {
   const t = useT();
+  // Account already active (SEC-4): a recovery link. With e-mail configured it went only to the
+  // person's inbox and the team never sees it.
+  if (invite.inviteUrl === null) {
+    return (
+      <div className={cn('flex flex-col gap-4', className)}>
+        <Notice tone="success" title={t('invite.panel.recoveryTitle', { name })}>
+          {t('invite.panel.recoveryEmailed')}
+        </Notice>
+      </div>
+    );
+  }
   return (
     <div className={cn('flex flex-col gap-4', className)}>
-      <Notice tone="success" title={t('invite.panel.title', { name })}>
+      <Notice tone={invite.recovery ? 'warning' : 'success'} title={t(invite.recovery ? 'invite.panel.recoveryTitle' : 'invite.panel.title', { name })}>
+        {invite.recovery ? `${t('invite.panel.recoveryWarning')} ` : null}
         {t('invite.panel.expires', { date: formatDateTime(invite.expiresAt, timeZone) })}
       </Notice>
 
       <div className="flex flex-col gap-1.5">
         <label htmlFor="invite-link" className="text-sm font-semibold">
-          {t('invite.panel.link')}
+          {t(invite.recovery ? 'invite.panel.recoveryLink' : 'invite.panel.link')}
         </label>
         <div className="flex flex-col gap-2 sm:flex-row">
           <input

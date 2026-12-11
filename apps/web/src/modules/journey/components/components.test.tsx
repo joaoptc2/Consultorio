@@ -23,22 +23,21 @@ describe('MetaParts', () => {
 });
 
 describe('PhaseBadge', () => {
-  // `cn` does not merge Tailwind classes: an override of a Badge utility only applies when it is
-  // important, otherwise the Badge's own class wins by stylesheet order (regression: two-line pills
-  // rendered as stadiums with the Badge padding instead of the prototype's rounded rectangle).
-  const BADGE_UTILITIES = /^(rounded|px|py|leading|text-xs$|text-\[)/;
-
-  it.each(['regular', 'compact'] as const)('marks every %s geometry override important', (density) => {
+  // `cn` merges Tailwind classes (tailwind-merge with the theme tokens): PhaseBadge's geometry must
+  // replace the Badge's own classes — no `!important`, no conflicting leftovers (regression: two-line
+  // pills rendered as stadiums with the Badge padding instead of the prototype's rounded rectangle).
+  it.each(['regular', 'compact'] as const)('replaces every Badge geometry class in %s density', (density) => {
     render(<PhaseBadge phase={{ label: 'Pré · exames pendentes', tone: 'accent' }} density={density} />);
     const classes = [...screen.getByText('Pré · exames pendentes').classList];
-    const overrides = classes.filter((c) => c.endsWith('!'));
-    expect(overrides.map((c) => c.split('-')[0])).toEqual(expect.arrayContaining(['rounded', 'px', 'py', 'text', 'leading']));
-    const badgeOwn = classes.filter((c) => BADGE_UTILITIES.test(c) && !c.endsWith('!'));
-    expect(badgeOwn.length).toBeGreaterThan(0);
-    for (const own of badgeOwn) {
-      const prefix = own.startsWith('text-') ? 'text-' : `${own.split('-')[0]}-`;
-      expect(overrides.some((c) => c.startsWith(prefix)), `${own} has no important override`).toBe(true);
-    }
+    expect(classes.filter((c) => c.endsWith('!') || c.startsWith('!'))).toEqual([]);
+    const one = (re: RegExp) => classes.filter((c) => re.test(c));
+    expect(one(/^rounded(-|$)/)).toEqual(['rounded-[min(0.875rem,var(--jr-radius-control))]']);
+    expect(one(/^py-/)).toHaveLength(1);
+    expect(one(/^px-/)).toHaveLength(1);
+    expect(one(/^leading-/)).toHaveLength(1);
+    // Font size: the PhaseBadge one only (Badge's `text-xs`/`text-[0.6875rem]` are gone).
+    expect(one(/^text-(xs|\[[\d.]+rem\])$/)).toEqual([density === 'regular' ? 'text-[0.8125rem]' : 'text-[0.6875rem]']);
+    expect(classes).not.toContain('rounded-control');
     expect(classes).toEqual(expect.arrayContaining(['bg-accent-soft', 'text-accent']));
   });
 });

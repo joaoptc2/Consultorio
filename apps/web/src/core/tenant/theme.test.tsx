@@ -63,6 +63,29 @@ describe('ThemeProvider', () => {
     expect(document.querySelector('#jr-theme-fonts')).toBeNull();
   });
 
+  it('follows a dark background with color-scheme, a single color-scheme meta and the iOS status bar style', () => {
+    const noir = mergeTheme(defaultTheme, { colors: { bg: '#0E0F12', surface: '#17191D', text: '#F2EEE6' } });
+    const { rerender } = render(
+      <ThemeProvider theme={noir} assets={assets}>
+        <span>ok</span>
+      </ThemeProvider>,
+    );
+    expect(document.documentElement.style.getPropertyValue('--jr-color-scheme')).toBe('dark');
+    expect(document.querySelectorAll('meta[name="color-scheme"]')).toHaveLength(1);
+    expect(document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')?.content).toBe('dark');
+    expect(document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-status-bar-style"]')?.content).toBe('black-translucent');
+    // Live theme change (editor save / dev) switches back to light.
+    rerender(
+      <ThemeProvider theme={aurora} assets={assets}>
+        <span>ok</span>
+      </ThemeProvider>,
+    );
+    expect(document.documentElement.style.getPropertyValue('--jr-color-scheme')).toBe('light');
+    expect(document.querySelectorAll('meta[name="color-scheme"]')).toHaveLength(1);
+    expect(document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')?.content).toBe('light');
+    expect(document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-status-bar-style"]')?.content).toBe('default');
+  });
+
   it('exposes the theme through useTheme and scopes previews with ThemeScope', () => {
     function Probe() {
       const { theme } = useTheme();
@@ -79,6 +102,8 @@ describe('ThemeProvider', () => {
     expect(screen.getByText('Clínica Aurora')).toBeInTheDocument();
     const scope = screen.getByTestId('scoped').parentElement!;
     expect(scope.style.getPropertyValue('--jr-primary')).toBe(defaultTheme.colors.primary);
+    expect(scope.style.getPropertyValue('--jr-color-scheme')).toBe('light');
+    expect(scope.style.colorScheme).toBe('var(--jr-color-scheme)');
   });
 });
 

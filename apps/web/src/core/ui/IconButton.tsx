@@ -43,7 +43,7 @@ export function IconButton({
     <button
       type={type}
       className={cn(
-        'relative inline-flex shrink-0 items-center justify-center rounded-full transition-colors duration-150',
+        'relative inline-flex shrink-0 items-center justify-center rounded-control transition-colors duration-150',
         'disabled:pointer-events-none disabled:opacity-50',
         variants[variant],
         sizes[size].box,

@@ -2,7 +2,10 @@ import { z } from 'zod';
 import {
   AgendaGoogleCalendarListResponseSchema,
   AgendaGoogleConnectResponseSchema,
+  AgendaGoogleFinishBodySchema,
+  AgendaGoogleFinishResponseSchema,
   AgendaGoogleLinksBodySchema,
+  AgendaGooglePrivacyBodySchema,
   AgendaGoogleStatusDtoSchema,
   AgendaGoogleSyncNowResponseSchema,
   OkResponseSchema,
@@ -33,6 +36,24 @@ export async function registerGoogleRoutes(app: ZodFastifyInstance, rt: AgendaRu
     const url = await google.startConnect(request.user.tenantId, googleActorOf(request), returnBase, auditActor(request));
     return { url };
   });
+
+  app.put(
+    '/google/privacy',
+    {
+      onRequest: requirePermission('clinic.settings.manage'),
+      schema: { body: AgendaGooglePrivacyBodySchema, response: { 200: AgendaGoogleStatusDtoSchema } },
+    },
+    async (request) => {
+      await google.setPrivacy(request.user.tenantId, googleActorOf(request), request.body, auditActor(request));
+      return google.status(request.user.tenantId, googleActorOf(request));
+    },
+  );
+
+  app.post(
+    '/google/finish',
+    { onRequest: requireStaff, schema: { body: AgendaGoogleFinishBodySchema, response: { 200: AgendaGoogleFinishResponseSchema } } },
+    async (request) => google.finishConnect(request.user.tenantId, googleActorOf(request), request.body, auditActor(request)),
+  );
 
   app.get(
     '/google/connections/:id/calendars',

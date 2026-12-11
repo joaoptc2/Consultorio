@@ -169,4 +169,27 @@ describe('files API', () => {
     expect((await get(w.staff, '/api/files/00000000-0000-4000-8000-000000000000')).statusCode).toBe(404);
     expect((await get(w.staff, '/api/files/nao-e-uuid')).statusCode).toBe(400);
   });
+  it('the stored and downloaded name always carries the extension of the sniffed type (SEC-10)', async () => {
+    const w = await world();
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    const polyglot = Buffer.concat([png, Buffer.from('<html><script>alert(1)</script></html>')]);
+    const res = await upload(w.staff, [
+      { name: 'purpose', value: 'journey.exam' },
+      { name: 'patientId', value: w.patientA.id },
+      { name: 'file', filename: 'poly.html', content: polyglot, contentType: 'text/html' },
+    ]);
+    expect(res.statusCode, res.body).toBe(201);
+    expect(res.json()).toMatchObject({ mime: 'image/png', originalName: 'poly.png' });
+    const dl = await t.app.inject({ method: 'GET', url: `/api/files/${res.json().id}?download=1`, headers: await t.login(w.staff) });
+    expect(dl.headers['content-disposition']).toContain('filename="poly.png"');
+
+    // Rows stored before the fix are corrected when downloaded.
+    await t.db.update(files).set({ originalName: 'antigo.svg.exe' }).where(eq(files.id, res.json().id));
+    const old = await t.app.inject({ method: 'GET', url: `/api/files/${res.json().id}?download=1`, headers: await t.login(w.staff) });
+    expect(old.headers['content-disposition']).toContain('filename="antigo.svg.png"');
+
+    // Matching names (and the jpeg spelling) are kept; a name without extension gets one.
+    const pdfNoExt = await upload(w.patientA, [{ name: 'purpose', value: 'journey.exam' }, pdf('Hemograma')]);
+    expect(pdfNoExt.json().originalName).toBe('Hemograma.pdf');
+  });
 });

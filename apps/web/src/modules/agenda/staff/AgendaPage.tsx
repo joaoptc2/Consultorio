@@ -36,7 +36,7 @@ type DialogState = { mode: 'create'; defaults: AppointmentDialogDefaults } | { m
 
 /** Round outlined button of the week navigation (44px target). */
 const navButtonClasses =
-  'inline-flex size-11 shrink-0 items-center justify-center rounded-full border-[1.5px] border-border bg-surface text-text outline-none transition-colors hover:bg-surface-muted ' +
+  'inline-flex size-11 shrink-0 items-center justify-center rounded-control border-[1.5px] border-border bg-surface text-text outline-none transition-colors hover:bg-surface-muted ' +
   'focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:pointer-events-none disabled:opacity-45';
 
 export default function AgendaPage() {
@@ -307,12 +307,12 @@ export default function AgendaPage() {
             ) : (
               <>
                 <Card padding="md">
-                  <h2 className="font-sans text-base font-bold text-text">{t('agenda.staff.selectHint.title')}</h2>
+                  <h2 className="font-heading text-base font-bold text-text">{t('agenda.staff.selectHint.title')}</h2>
                   <p className="mt-1.5 text-sm leading-relaxed text-text-muted">{t('agenda.staff.selectHint.description')}</p>
                 </Card>
                 {openRequests > 0 ? (
                   <Card as="section" padding="md" aria-labelledby="agenda-requests-title">
-                    <h2 id="agenda-requests-title" className="font-sans text-base font-bold text-text">
+                    <h2 id="agenda-requests-title" className="font-heading text-base font-bold text-text">
                       {t('agenda.requests.title')}
                     </h2>
                     <p className="mb-3 mt-1 text-sm text-text-muted">{t('agenda.requests.description')}</p>

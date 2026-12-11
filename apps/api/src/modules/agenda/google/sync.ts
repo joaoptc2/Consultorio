@@ -2,8 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 import {
   AGENDA_ERROR_CODES,
+  AGENDA_GOOGLE_PRIVACY_NOTICE_VERSION,
   AGENDA_SOCKET_EVENTS,
   AGENDA_URLS,
+  type AgendaGooglePrivacy,
+  type AgendaGooglePrivacyAck,
   type AgendaGoogleCalendarDto,
   type AgendaGoogleConnectionStatus,
   type AgendaGoogleLinksBodySchema,
@@ -13,6 +16,7 @@ import {
   type AgendaSettings,
   type AgendaSyncSocketPayload,
   type Role,
+  effectiveGooglePrivacy,
   hasPermission,
   isStaffRole,
 } from '@jornada/shared';
@@ -37,7 +41,7 @@ import {
 } from '../schema.js';
 import { type GoogleAuth, GoogleApiError, type GoogleCalendarGateway, type GoogleEvent, GOOGLE_SCOPES } from './gateway.js';
 import { buildEventInput, eventTimes, ourAppointmentId } from './mapping.js';
-import { OAUTH_STATE_TTL_SECONDS, signOAuthState, verifyOAuthState } from './state.js';
+import { type GoogleOAuthState, OAUTH_STATE_TTL_SECONDS, signOAuthState, verifyOAuthState } from './state.js';
 
 export const AGENDA_JOBS = {
   push: 'agenda.google.push',
@@ -67,6 +71,8 @@ export interface GoogleActor {
   role: Role;
   name: string;
   isProfessional: boolean;
+  /** Session of the request (binds the OAuth flow to the browser that started it). */
+  sessionId?: string;
 }
 
 type AuditMeta = Pick<AuditEntry, 'tenantId' | 'actorType' | 'actorId' | 'ip'>;
@@ -370,7 +376,7 @@ export class GoogleSync {
         tenantId,
         clinicName: info.name,
         timeZone: info.timezone,
-        privacy: settings.googleEventPrivacy,
+        privacy: effectiveGooglePrivacy(settings),
         appointmentUrl: base ? `${base}${AGENDA_URLS.staff}?appointment=${row.id}` : null,
       });
       const calendarId = target.link.googleCalendarId;
@@ -448,7 +454,7 @@ export class GoogleSync {
         try {
           syncToken = await this.listAll(conn, link, full ? { timeMin: timeMin.toISOString() } : { syncToken: link.syncToken }, async (event) => {
             if (full) seen.add(event.id);
-            const result = await this.applyEvent(tenantId, link, event, { timezone, privacy: settings.googleEventPrivacy, now });
+            const result = await this.applyEvent(tenantId, link, event, { timezone, privacy: effectiveGooglePrivacy(settings), now });
             if (result === 'external' || result === 'external_removed') externalChanged = true;
           });
           break;
@@ -706,7 +712,8 @@ export class GoogleSync {
       nonceHash: sha256(nonce),
       expiresAt: new Date(now.getTime() + OAUTH_STATE_TTL_SECONDS * 1000),
     });
-    const state = await signOAuthState({ tenantId, userId: actor.id, returnBase, nonce }, this.ctx.env.JWT_SECRET, now);
+    if (!actor.sessionId) throw Errors.unauthenticated();
+    const state = await signOAuthState({ tenantId, userId: actor.id, returnBase, nonce, sessionId: actor.sessionId }, this.ctx.env.JWT_SECRET, now);
     await this.ctx.audit.log({ ...audit, action: 'agenda.google.connect_started', entity: 'agenda_google_connection', entityId: null });
     return this.gateway.authUrl(state);
   }
@@ -730,11 +737,52 @@ export class GoogleSync {
     return tenantBaseUrl(this.db, tenantId, this.ctx.env.PUBLIC_BASE_URL_TEMPLATE);
   }
 
+  /**
+   * OAuth redirect URI (platform host, no session there). It never exchanges the code itself: the
+   * browser is sent back to the clinic's settings page with `google=finish&code&state`, and the
+   * page posts them to {@link finishConnect} with its session (SEC-9: a consent link forwarded to
+   * someone else cannot link that person's Google account to the user who started the flow).
+   */
   async handleCallback(query: { code?: string; state?: string; error?: string }, now = new Date()): Promise<CallbackResult> {
     const invalid = (message: string): CallbackResult => ({ kind: 'invalid', message });
     if (!this.configured) return invalid('O Google Agenda não está configurado neste servidor.');
     const state = query.state ? await verifyOAuthState(query.state, this.ctx.env.JWT_SECRET, now) : null;
     if (!state) return invalid('Link de autorização inválido ou expirado. Volte ao app e tente conectar novamente.');
+    if (!(await this.findOAuthState(state, now))) {
+      return invalid('Este link de autorização já foi usado ou expirou. Volte ao app e tente conectar novamente.');
+    }
+    const base = await this.safeReturnBase(state.tenantId, state.returnBase);
+    if (!base) return invalid('Clínica sem endereço configurado.');
+    const settings = `${base}${AGENDA_URLS.settings}`;
+    const fail = async (reason: string): Promise<CallbackResult> => {
+      await this.consumeOAuthState(state, now);
+      return { kind: 'redirect', url: `${settings}?google=error&reason=${encodeURIComponent(reason)}` };
+    };
+    if (query.error) return fail(query.error === 'access_denied' ? 'access_denied' : 'oauth_error');
+    if (!query.code) return fail('oauth_error');
+    if (!(await this.ctx.modules.isEnabled(state.tenantId, 'agenda'))) return fail('module_disabled');
+    const params = new URLSearchParams({ google: 'finish', code: query.code, state: query.state! });
+    return { kind: 'redirect', url: `${settings}?${params.toString()}` };
+  }
+
+  private async findOAuthState(state: GoogleOAuthState, now: Date): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: agendaOauthStates.id })
+      .from(agendaOauthStates)
+      .where(
+        and(
+          eq(agendaOauthStates.tenantId, state.tenantId),
+          eq(agendaOauthStates.userId, state.userId),
+          eq(agendaOauthStates.nonceHash, sha256(state.nonce)),
+          gte(agendaOauthStates.expiresAt, now),
+        ),
+      )
+      .limit(1);
+    return Boolean(row);
+  }
+
+  /** Single use: true only for the request that deleted the nonce row. */
+  private async consumeOAuthState(state: GoogleOAuthState, now: Date): Promise<boolean> {
     const consumed = await this.db
       .delete(agendaOauthStates)
       .where(
@@ -746,20 +794,43 @@ export class GoogleSync {
         ),
       )
       .returning({ id: agendaOauthStates.id });
-    if (consumed.length === 0) return invalid('Este link de autorização já foi usado ou expirou. Volte ao app e tente conectar novamente.');
-    const base = await this.safeReturnBase(state.tenantId, state.returnBase);
-    if (!base) return invalid('Clínica sem endereço configurado.');
-    const done = (params: string): CallbackResult => ({ kind: 'redirect', url: `${base}${AGENDA_URLS.settings}?${params}` });
-    const fail = (reason: string) => done(`google=error&reason=${encodeURIComponent(reason)}`);
+    return consumed.length > 0;
+  }
 
-    if (query.error) return fail(query.error === 'access_denied' ? 'access_denied' : 'oauth_error');
-    if (!query.code) return fail('oauth_error');
+  /**
+   * Finishes the flow from the clinic app: only the very session that called {@link startConnect}
+   * may exchange the code. Anything else (another browser, another user, logged out and back in) is
+   * refused, audited, and the flow is closed.
+   */
+  async finishConnect(
+    tenantId: string,
+    actor: GoogleActor,
+    body: { code: string; state: string },
+    audit: AuditMeta,
+    now = new Date(),
+  ): Promise<{ result: 'connected' | 'error'; reason: string | null }> {
+    if (!this.configured) throw notConfigured();
+    const fail = (reason: string) => ({ result: 'error' as const, reason });
+    const state = await verifyOAuthState(body.state, this.ctx.env.JWT_SECRET, now);
+    if (!state || state.tenantId !== tenantId) return fail('expired');
+    if (state.userId !== actor.id || state.sessionId !== actor.sessionId) {
+      await this.consumeOAuthState(state, now);
+      await this.ctx.audit.log({
+        ...audit,
+        action: 'agenda.google.connect_rejected',
+        entity: 'agenda_google_connection',
+        entityId: null,
+        metadata: { reason: 'session_mismatch', startedBy: state.userId },
+      });
+      return fail('session_mismatch');
+    }
+    if (!(await this.consumeOAuthState(state, now))) return fail('expired');
     if (!(await this.ctx.modules.isEnabled(state.tenantId, 'agenda'))) return fail('module_disabled');
     const [user] = await tenantUsers(this.db, state.tenantId, [state.userId]);
     if (!user || user.status !== 'active' || !this.canConnect({ id: user.id, role: user.role as Role, name: user.name, isProfessional: user.isProfessional })) {
       return fail('forbidden');
     }
-
+    const query = { code: body.code };
     let tokens;
     try {
       tokens = await this.gateway.exchangeCode(query.code);
@@ -832,7 +903,7 @@ export class GoogleSync {
       metadata: { googleEmail: email, reconnected: !!existing },
     });
     await this.emitSync(state.tenantId);
-    return done('google=connected');
+    return { result: 'connected', reason: null };
   }
 
   // ==============================================================================================
@@ -873,7 +944,9 @@ export class GoogleSync {
       lastSyncAt: lastSyncAt?.toISOString() ?? null,
       pendingCount: counts.pending,
       errorCount: counts.error,
-      privacy: settings.googleEventPrivacy,
+      privacy: effectiveGooglePrivacy(settings),
+      privacyRequested: settings.googleEventPrivacy,
+      privacyAck: settings.googleEventPrivacyAck ?? null,
       connections: connections.map(({ conn, ownerName }) => ({
         id: conn.id,
         googleEmail: conn.googleEmail,
@@ -1154,6 +1227,82 @@ export class GoogleSync {
     }
     await this.ctx.audit.log({ ...audit, action: 'agenda.google.sync_now', entity: 'agenda_calendar_link', entityId: null, metadata: { pulls: linkRows.length, pushes } });
     return { queuedPulls: linkRows.length, queuedPushes: pushes };
+  }
+
+  /**
+   * Google event privacy (SEC-6). `type_only` is the default; a mode that sends patient data to
+   * Google requires the admin to acknowledge the LGPD notice, stamped here (who, when, notice
+   * version) and audited. When the applied mode changes, upcoming events are pushed again.
+   */
+  async setPrivacy(
+    tenantId: string,
+    actor: GoogleActor,
+    body: { mode: AgendaGooglePrivacy; acknowledged: boolean },
+    audit: AuditMeta,
+    now = new Date(),
+  ): Promise<void> {
+    const settings = await this.ctx.modules.getSettings<AgendaSettings>(tenantId, 'agenda');
+    const before = effectiveGooglePrivacy(settings);
+    let ack: AgendaGooglePrivacyAck | null = null;
+    if (body.mode !== 'type_only') {
+      if (!body.acknowledged) {
+        throw new AppError(400, AGENDA_ERROR_CODES.privacyAckRequired, 'Confirme o aviso de privacidade (LGPD) para enviar dados de pacientes ao Google.', [
+          { path: 'body.acknowledged', message: 'Confirme que leu o aviso' },
+        ]);
+      }
+      ack = { mode: body.mode, userId: actor.id, userName: actor.name, at: now.toISOString(), noticeVersion: AGENDA_GOOGLE_PRIVACY_NOTICE_VERSION };
+    }
+    const next = (await this.ctx.updateOwnSettings(tenantId, { googleEventPrivacy: body.mode, googleEventPrivacyAck: ack })) as AgendaSettings;
+    const after = effectiveGooglePrivacy(next);
+    await this.ctx.audit.log({
+      ...audit,
+      action: 'agenda.google.privacy_update',
+      entity: 'module',
+      entityId: 'agenda',
+      metadata: { from: before, to: after, acknowledged: ack !== null, noticeVersion: ack?.noticeVersion ?? null },
+    });
+    if (after === before || !this.configured) return;
+    const linked = await this.db
+      .select({ professionalId: agendaCalendarLinks.professionalId })
+      .from(agendaCalendarLinks)
+      .where(eq(agendaCalendarLinks.tenantId, tenantId));
+    if (linked.length === 0) return;
+    const a = agendaAppointments;
+    const rows = await this.db
+      .update(a)
+      .set({ syncState: 'pending', syncError: null, syncAttempts: 0, syncNextAt: null })
+      .where(
+        and(
+          eq(a.tenantId, tenantId),
+          inArray(a.professionalId, linked.map((l) => l.professionalId)),
+          ne(a.status, 'cancelled'),
+          gte(a.endsAt, now),
+        ),
+      )
+      .returning({ id: a.id });
+    for (const { id } of rows) {
+      await this.ctx.jobs.send<PushJobData>(AGENDA_JOBS.push, { tenantId, appointmentId: id }, { singletonKey: `${AGENDA_JOBS.push}:${id}` });
+    }
+    await this.emitSync(tenantId);
+  }
+
+  /**
+   * LGPD anonymization: re-pushes the patient's linked (non-cancelled) events so Google receives
+   * the anonymized name instead of the copy made under `name_and_type`/`full`.
+   */
+  async repushPatient(tenantId: string, patientId: string): Promise<number> {
+    if (!this.configured) return 0;
+    const a = agendaAppointments;
+    const rows = await this.db
+      .update(a)
+      .set({ syncState: 'pending', syncError: null, syncAttempts: 0, syncNextAt: null })
+      .where(and(eq(a.tenantId, tenantId), eq(a.patientId, patientId), isNotNull(a.googleEventId), ne(a.status, 'cancelled')))
+      .returning({ id: a.id });
+    for (const { id } of rows) {
+      await this.ctx.jobs.send<PushJobData>(AGENDA_JOBS.push, { tenantId, appointmentId: id }, { singletonKey: `${AGENDA_JOBS.push}:${id}` });
+    }
+    if (rows.length > 0) await this.emitSync(tenantId);
+    return rows.length;
   }
 
   private async audit(tenantId: string, action: string, entity: string, entityId: string, metadata: Record<string, unknown>): Promise<void> {

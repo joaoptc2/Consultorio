@@ -66,5 +66,5 @@ export function actorOf(request: FastifyRequest): Actor {
 
 export function googleActorOf(request: FastifyRequest): GoogleActor {
   const u = request.user;
-  return { id: u.id, role: u.role, name: u.name, isProfessional: u.isProfessional };
+  return { id: u.id, role: u.role, name: u.name, isProfessional: u.isProfessional, sessionId: u.sessionId };
 }

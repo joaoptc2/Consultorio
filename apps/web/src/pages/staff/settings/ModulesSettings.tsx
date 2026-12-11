@@ -11,12 +11,16 @@ import { Card, EmptyState, ErrorState, Skeleton, useToast } from '@/core/ui';
 import { useAdminModules, useUpdateAdminModuleSettings } from '../queries';
 import { SettingsSectionHeader } from './Settings';
 
-/** One enabled module: description, link to its own settings page and the clinic-editable fields. */
+/**
+ * One enabled module: description, links to its settings pages and the clinic-editable fields —
+ * the generic form only when no page of the module declares `editsModuleSettings`.
+ */
 function ModuleCard({ module }: { module: ClinicModuleDto }) {
   const t = useT();
   const toast = useToast();
   const modules = useEnabledModules();
   const pages = useMemo(() => collectSettings(modules).filter((entry) => entry.moduleKey === module.key), [modules, module.key]);
+  const ownPage = pages.find((entry) => entry.editsModuleSettings);
   const update = useUpdateAdminModuleSettings();
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
 
@@ -56,20 +60,25 @@ function ModuleCard({ module }: { module: ClinicModuleDto }) {
           ))}
         </ul>
       ) : null}
-      <GenericSettingsForm
-        moduleKey={module.key}
-        values={module.settings}
-        keys={module.clinicEditableSettings}
-        onSubmit={submit}
-        serverErrors={serverErrors}
-        submitting={update.isPending}
-        emptyText={t('settings.modules.noEditable')}
-      />
+      {ownPage ? (
+        // The module edits its clinic settings on its own page (pt-BR labels, proper controls).
+        <p className="text-sm leading-relaxed text-text-muted">{t('settings.modules.ownPage', { page: navLabel(t, ownPage.label) })}</p>
+      ) : (
+        <GenericSettingsForm
+          moduleKey={module.key}
+          values={module.settings}
+          keys={module.clinicEditableSettings}
+          onSubmit={submit}
+          serverErrors={serverErrors}
+          submitting={update.isPending}
+          emptyText={t('settings.modules.noEditable')}
+        />
+      )}
     </Card>
   );
 }
 
-/** `/painel/configuracoes/modulos` — enabled modules and their clinic-editable settings (generic form). */
+/** `/painel/configuracoes/modulos` — enabled modules and their clinic-editable settings (own page or generic form). */
 export default function ModulesSettingsPage() {
   const t = useT();
   const query = useAdminModules();

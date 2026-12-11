@@ -13,7 +13,7 @@ import { GOOGLE_PROP_APPOINTMENT, GOOGLE_PROP_TENANT, type buildEventInput } fro
 import { signOAuthState, verifyOAuthState } from './google/state.js';
 import { AGENDA_JOBS, pushBackoffMs } from './google/sync.js';
 import { agendaAppointments, agendaCalendarLinks, agendaExternalEvents, agendaGoogleConnections, agendaOauthStates } from './schema.js';
-import { type AgendaWorld, BASE, agendaWorld, at, buildGoogleTestApp, consultBody, createAppointment, iso } from './test-utils.js';
+import { type AgendaWorld, BASE, agendaWorld, at, buildGoogleTestApp, consultBody, createAppointment, iso, privacySettings } from './test-utils.js';
 
 const CAL = 'clinica@exemplo.test';
 const PUBLIC = `${BASE}/public/google`;
@@ -22,7 +22,8 @@ const PLATFORM_HOST = 'app.plataforma.test';
 const fake = new FakeGoogleCalendarGateway();
 let t: TestApp;
 beforeAll(async () => {
-  t = await buildGoogleTestApp(fake);
+  // Every connect goes through the public callback (30/min per IP): this file runs many flows.
+  t = await buildGoogleTestApp(fake, { rateLimit: false });
 });
 afterAll(async () => {
   await t.close();
@@ -37,14 +38,40 @@ function stateOf(url: string): string {
   return new URL(url).searchParams.get('state')!;
 }
 
+/** Session (login headers) that started each flow: the finish step must come from it (SEC-9). */
+const sessionOfState = new Map<string, Record<string, string>>();
+
 async function startConnect(user: TestUser): Promise<string> {
-  const res = await t.app.inject({ method: 'POST', url: `${BASE}/google/connect`, headers: await t.login(user) });
+  const headers = await t.login(user);
+  const res = await t.app.inject({ method: 'POST', url: `${BASE}/google/connect`, headers });
   expect(res.statusCode, res.body).toBe(200);
-  return stateOf(res.json().url as string);
+  const state = stateOf(res.json().url as string);
+  sessionOfState.set(state, headers);
+  return state;
 }
 
-function callback(query: Record<string, string>) {
-  return t.app.inject({ method: 'GET', url: `${PUBLIC}/callback?${new URLSearchParams(query).toString()}`, headers: { host: PLATFORM_HOST } });
+/** POST /google/finish as the settings page does after `?google=finish&code&state`. */
+function finish(headers: Record<string, string>, code: string, state: string) {
+  return t.app.inject({ method: 'POST', url: `${BASE}/google/finish`, headers, payload: { code, state } });
+}
+
+/**
+ * Google redirecting the browser to the callback. When the callback hands the flow back to the
+ * clinic app (`google=finish`), the page's POST /google/finish is replayed with the session that
+ * started the flow, and the response's `location` is what the page ends up showing
+ * (`google=connected` / `google=error&reason=…`).
+ */
+async function callback(query: Record<string, string>) {
+  const res = await t.app.inject({ method: 'GET', url: `${PUBLIC}/callback?${new URLSearchParams(query).toString()}`, headers: { host: PLATFORM_HOST } });
+  const location = res.statusCode === 302 ? new URL(res.headers.location as string) : null;
+  const headers = query.state ? sessionOfState.get(query.state) : undefined;
+  if (!location || location.searchParams.get('google') !== 'finish' || !headers) return res;
+  expect(location.searchParams.get('code')).toBe(query.code);
+  const done = await finish(headers, location.searchParams.get('code')!, location.searchParams.get('state')!);
+  expect(done.statusCode, done.body).toBe(200);
+  const body = done.json() as { result: string; reason: string | null };
+  const page = `${location.origin}${location.pathname}?google=${body.result}${body.reason ? `&reason=${body.reason}` : ''}`;
+  return Object.assign(res, { headers: { ...res.headers, location: page } });
 }
 
 /** Full OAuth round trip for `user`; returns the connection id. */
@@ -131,11 +158,13 @@ describe('agenda — Google Calendar without configuration', () => {
 describe('agenda — Google OAuth', () => {
   it('connects a professional: signed state, encrypted tokens, primary calendar linked, sync queued', async () => {
     const w = await agendaWorld(t);
-    const res = await t.app.inject({ method: 'POST', url: `${BASE}/google/connect`, headers: await t.login(w.doctor) });
+    const doctorSession = await t.login(w.doctor);
+    const res = await t.app.inject({ method: 'POST', url: `${BASE}/google/connect`, headers: doctorSession });
     expect(res.statusCode).toBe(200);
     const url = res.json().url as string;
     expect(url.startsWith('https://accounts.google.test/')).toBe(true);
     const state = stateOf(url);
+    sessionOfState.set(state, doctorSession);
     const claims = await verifyOAuthState(state, t.env.JWT_SECRET);
     expect(claims).toMatchObject({ tenantId: w.tenant.id, userId: w.doctor.id, returnBase: `http://${w.tenant.host}` });
     const [stored] = await t.db.select().from(agendaOauthStates).where(eq(agendaOauthStates.tenantId, w.tenant.id));
@@ -185,7 +214,7 @@ describe('agenda — Google OAuth', () => {
     const tampered = `${header}.${payload}.${signature.slice(0, -2)}${signature.endsWith('AA') ? 'BB' : 'AA'}`;
     const claims = (await verifyOAuthState(state, t.env.JWT_SECRET))!;
     const expired = await signOAuthState(
-      { tenantId: w.tenant.id, userId: w.doctor.id, returnBase: `http://${w.tenant.host}`, nonce: claims.nonce },
+      { tenantId: w.tenant.id, userId: w.doctor.id, returnBase: `http://${w.tenant.host}`, nonce: claims.nonce, sessionId: claims.sessionId },
       t.env.JWT_SECRET,
       new Date(Date.now() - 11 * 60_000),
     );
@@ -224,7 +253,7 @@ describe('agenda — Google OAuth', () => {
     // A state whose return base is not a domain of the tenant falls back to the tenant URL.
     const nonce = 'n-evil';
     await t.db.insert(agendaOauthStates).values({ tenantId: w.tenant.id, userId: w.doctor.id, nonceHash: sha256(nonce), expiresAt: new Date(Date.now() + 60_000) });
-    const evil = await signOAuthState({ tenantId: w.tenant.id, userId: w.doctor.id, returnBase: 'https://evil.test', nonce }, t.env.JWT_SECRET);
+    const evil = await signOAuthState({ tenantId: w.tenant.id, userId: w.doctor.id, returnBase: 'https://evil.test', nonce, sessionId: 'x' }, t.env.JWT_SECRET);
     res = await callback({ code: 'ok-evil', state: evil });
     expect(res.statusCode).toBe(302);
     expect(new URL(res.headers.location as string).host).toBe(w.tenant.host);
@@ -234,6 +263,39 @@ describe('agenda — Google OAuth', () => {
     await t.factory.disableModule(w.tenant.id, 'agenda');
     res = await callback({ code: 'ok-late', state });
     expect(res.headers.location).toContain('reason=module_disabled');
+  });
+
+  it('a consent link opened by someone else cannot finish the flow (SEC-9)', async () => {
+    const w = await agendaWorld(t);
+    const state = await startConnect(w.doctor);
+    // The doctor forwards the Google consent URL; the victim completes it in her own browser.
+    const cb = await t.app.inject({ method: 'GET', url: `${PUBLIC}/callback?code=ok-victim&state=${state}`, headers: { host: PLATFORM_HOST } });
+    expect(cb.statusCode).toBe(302);
+    const page = new URL(cb.headers.location as string);
+    expect(page.searchParams.get('google')).toBe('finish');
+    // The callback itself never exchanges the code.
+    expect(fake.callsOf('exchangeCode')).toHaveLength(0);
+
+    // No session in the victim's browser → 401; another user of the clinic → refused.
+    const anon = await t.app.inject({ method: 'POST', url: `${BASE}/google/finish`, headers: { host: w.tenant.host, 'x-requested-with': 'jornada' }, payload: { code: 'ok-victim', state } });
+    expect(anon.statusCode).toBe(401);
+    const other = await finish(await t.login(w.admin), 'ok-victim', state);
+    expect(other.json()).toEqual({ result: 'error', reason: 'session_mismatch' });
+    // Even the same user in another browser/session is refused, and the flow is closed.
+    const sameUserOtherBrowser = await finish(await t.login(w.doctor), 'ok-victim', state);
+    expect(sameUserOtherBrowser.json()).toEqual({ result: 'error', reason: 'session_mismatch' });
+    const original = await finish(sessionOfState.get(state)!, 'ok-victim', state);
+    expect(original.json()).toEqual({ result: 'error', reason: 'expired' });
+
+    expect(fake.callsOf('exchangeCode')).toHaveLength(0);
+    expect(await t.db.select().from(agendaGoogleConnections).where(eq(agendaGoogleConnections.tenantId, w.tenant.id))).toHaveLength(0);
+    const audit = await t.db.select().from(auditLogs).where(and(eq(auditLogs.tenantId, w.tenant.id), eq(auditLogs.action, 'agenda.google.connect_rejected')));
+    expect(audit[0]).toMatchObject({ actorId: w.admin.id, metadata: { reason: 'session_mismatch', startedBy: w.doctor.id } });
+
+    // The browser that started it finishes normally.
+    const fresh = await startConnect(w.doctor);
+    const ok = await finish(sessionOfState.get(fresh)!, 'ok-doctor', fresh);
+    expect(ok.json()).toEqual({ result: 'connected', reason: null });
   });
 
   it('only the clinic management and professionals can connect', async () => {
@@ -261,8 +323,9 @@ describe('agenda — Google push (app → Google)', () => {
     expect(insert!.calendarId).toBe(CAL);
     const input = insert!.input as ReturnType<typeof buildEventInput>;
     expect(input).toMatchObject({
-      summary: 'Mariana Costa · Primeira consulta',
-      location: 'Fadel Clinic, Rua Oscar Freire, 1450',
+      // Default privacy (SEC-6): only the type, the location name, no patient data.
+      summary: 'Primeira consulta',
+      location: 'Fadel Clinic',
       start: { dateTime: iso(at(3, '10:00')), timeZone: 'America/Sao_Paulo' },
       end: { dateTime: iso(at(3, '11:00')), timeZone: 'America/Sao_Paulo' },
       status: 'tentative',
@@ -320,7 +383,7 @@ describe('agenda — Google push (app → Google)', () => {
   });
 
   it('applies the privacy mode to the event title and description; professionals without calendar are not synced', async () => {
-    const w = await linkedWorld({ settings: { googleEventPrivacy: 'full' } });
+    const w = await linkedWorld({ settings: privacySettings('full') });
     const surgery = await createAppointment(t, w, {
       patientId: w.patient.id,
       professionalId: w.doctor.id,
@@ -474,6 +537,42 @@ describe('agenda — Google pull (Google → app)', () => {
     }
   });
 
+  it('privacy with patient data needs the admin acknowledgement: stored, audited, events re-sent (SEC-6)', async () => {
+    const w = await linkedWorld();
+    const appt = await createAppointment(t, w, consultBody(w, 3, '10:00'));
+    await t.jobs.drain();
+    const eventId = (await appointmentRow(appt.id)).googleEventId!;
+    expect(fake.event(CAL, eventId)!.summary).toBe('Primeira consulta');
+    const ah = await t.login(w.admin);
+    const put = (headers: Record<string, string>, payload: Record<string, unknown>) => t.app.inject({ method: 'PUT', url: `${BASE}/google/privacy`, headers, payload });
+
+    // The generic clinic settings route can no longer change it.
+    const generic = await t.app.inject({ method: 'PUT', url: '/api/admin/modules/agenda/settings', headers: ah, payload: { googleEventPrivacy: 'full' } });
+    expect(generic.statusCode).toBe(403);
+    expect((await put(await t.login(w.staff), { mode: 'name_and_type', acknowledged: true })).statusCode).toBe(403);
+
+    const noAck = await put(ah, { mode: 'name_and_type' });
+    expect(noAck.statusCode).toBe(400);
+    expect(noAck.json().error.code).toBe('AGENDA_PRIVACY_ACK_REQUIRED');
+    expect((await googleStatus(w.admin)).privacy).toBe('type_only');
+
+    const ok = await put(ah, { mode: 'name_and_type', acknowledged: true });
+    expect(ok.statusCode, ok.body).toBe(200);
+    const status = ok.json() as AgendaGoogleStatusDto;
+    expect(status).toMatchObject({ privacy: 'name_and_type', privacyRequested: 'name_and_type', privacyAck: { mode: 'name_and_type', userId: w.admin.id, userName: 'Marta Siqueira', noticeVersion: 1 } });
+    const [audit] = await t.db.select().from(auditLogs).where(and(eq(auditLogs.tenantId, w.tenant.id), eq(auditLogs.action, 'agenda.google.privacy_update')));
+    expect(audit).toMatchObject({ actorId: w.admin.id, metadata: { from: 'type_only', to: 'name_and_type', acknowledged: true, noticeVersion: 1 } });
+    // Upcoming events are pushed again with the new mode.
+    await t.jobs.drain();
+    expect(fake.event(CAL, eventId)!.summary).toBe('Mariana Costa · Primeira consulta');
+
+    // Back to "só o tipo": the acknowledgement is dropped (a new one is needed to go up again).
+    const back = (await put(ah, { mode: 'type_only' })).json() as AgendaGoogleStatusDto;
+    expect(back).toMatchObject({ privacy: 'type_only', privacyAck: null });
+    await t.jobs.drain();
+    expect(fake.event(CAL, eventId)!.summary).toBe('Primeira consulta');
+  });
+
   it('moved in Google while a local edit is waiting: Google wins on time, the local edit still goes out', async () => {
     const w = await linkedWorld();
     const appt = await createAppointment(t, w, consultBody(w, 3, '10:00'));
@@ -488,7 +587,7 @@ describe('agenda — Google pull (Google → app)', () => {
     await t.jobs.drain();
     const event = fake.event(CAL, eventId)!;
     expect(event.start!.dateTime).toBe(iso(at(3, '17:00')));
-    expect(event.location).toBe('Hospital Vila Serena, Av. Brigadeiro, 1200');
+    expect(event.location).toBe('Hospital Vila Serena');
     expect(await appointmentRow(appt.id)).toMatchObject({ syncState: 'synced', googleEtag: event.etag });
   });
 

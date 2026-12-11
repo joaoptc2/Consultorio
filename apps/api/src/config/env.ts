@@ -27,7 +27,12 @@ const EnvSchema = z.object({
   PLATFORM_HOST: optionalString.transform((v) => v?.toLowerCase().replace(/:\d+$/, '')),
   PUBLIC_BASE_URL_TEMPLATE: optionalString,
   STORAGE_DIR: optionalString.transform((v) => v ?? './storage'),
-  UPLOAD_MAX_MB: z.coerce.number().positive().max(200).default(15),
+  // Whole MiB only: the Caddyfile builds `{$UPLOAD_MAX_MB}.9MiB`, so "15.5" would break the proxy
+  // (OPS-5). Empty means "not set", like the other variables.
+  UPLOAD_MAX_MB: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().int().min(1).max(200).default(15),
+  ),
   WEB_DIST_DIR: optionalString.transform((v) => v ?? '../web/dist'),
   VAPID_PUBLIC_KEY: optionalString,
   VAPID_PRIVATE_KEY: optionalString,

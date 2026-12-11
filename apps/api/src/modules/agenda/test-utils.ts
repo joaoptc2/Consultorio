@@ -1,7 +1,7 @@
 /**
  * Test helpers of the agenda module (not a test file: imported by `*.test.ts`).
  */
-import type { AgendaAppointmentDto, AgendaAppointmentTypeDto, AgendaLocationDto } from '@jornada/shared';
+import { AGENDA_GOOGLE_PRIVACY_NOTICE_VERSION, type AgendaAppointmentDto, type AgendaAppointmentTypeDto, type AgendaLocationDto } from '@jornada/shared';
 import { expect } from 'vitest';
 import type { ApiModuleDefinition } from '../../core/modules/types.js';
 import { type BuildTestAppOptions, type TestApp, type TestTenant, type TestUser, buildTestApp } from '../../test/helpers.js';
@@ -10,8 +10,20 @@ import { journeyModule } from '../journey/index.js';
 import { FakeGoogleCalendarGateway } from './google/fake-gateway.js';
 import { createAgendaModule } from './index.js';
 import { addDays, localDateKey, zonedTimeToUtc } from './time.js';
+import { initialTheme } from '../../core/platform/tenants.js';
 
 export const BASE = '/api/m/agenda';
+
+/**
+ * Settings fragment of a clinic whose admin acknowledged the LGPD notice for `mode` (without the
+ * acknowledgement, modes with personal data are applied as `type_only`).
+ */
+export function privacySettings(mode: 'full' | 'name_and_type'): Record<string, unknown> {
+  return {
+    googleEventPrivacy: mode,
+    googleEventPrivacyAck: { mode, userId: 'test-admin', userName: 'Admin de teste', at: '2026-12-01T12:00:00.000Z', noticeVersion: AGENDA_GOOGLE_PRIVACY_NOTICE_VERSION },
+  };
+}
 export const TZ = 'America/Sao_Paulo';
 
 /** Env that turns the Google integration "on" (the gateway itself is the in-memory fake). */
@@ -64,7 +76,9 @@ export async function agendaWorld(
     agenda: { enabled: true, settings: opts.settings ?? {} },
   };
   for (const m of opts.modules ?? []) modules[m] = { enabled: true };
-  const tenant = await t.factory.tenant({ name: opts.name ?? 'Fadel Clinic', slug: opts.slug, timezone: TZ, modules });
+  const name = opts.name ?? 'Fadel Clinic';
+  // Like a clinic created on the platform: the brand (what patients see) starts as the clinic name.
+  const tenant = await t.factory.tenant({ name, theme: initialTheme(name), slug: opts.slug, timezone: TZ, modules });
   const admin = await t.factory.admin(tenant, { name: 'Marta Siqueira', jobTitle: 'Gestora' });
   const staff = await t.factory.staff(tenant, { name: 'Ana Ribeiro', jobTitle: 'Atendimento' });
   const doctor = await t.factory.doctor(tenant, { name: 'Dr. Samir Fádels', color: '#45507A' });

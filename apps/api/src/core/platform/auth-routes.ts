@@ -1,7 +1,10 @@
 import { eq } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
 import { OkResponseSchema, PlatformLoginBodySchema, PlatformMeResponseSchema } from '@jornada/shared';
-import { loginRateLimit } from '../auth/routes.js';
+import { LOGIN_LOCKOUT, assertNotLockedOut, platformAccountKey, recentLoginFailures } from '../auth/lockout.js';
+
+/** 10 attempts/min per platform account (e-mail only: the Host does not matter on /api/platform). */
+const platformLoginRateLimit = { max: 10, timeWindow: '1 minute', hook: 'preHandler' as const, keyGenerator: platformAccountKey };
 import {
   PLATFORM_ACCESS_COOKIE,
   PLATFORM_REFRESH_COOKIE,
@@ -25,19 +28,43 @@ export async function platformAuthRoutes(app: ZodFastifyInstance): Promise<void>
 
   app.post(
     '/api/platform/auth/login',
-    { config: { rateLimit: loginRateLimit }, schema: { body: PlatformLoginBodySchema, response: { 200: PlatformMeResponseSchema } } },
+    { config: { rateLimit: platformLoginRateLimit }, schema: { body: PlatformLoginBodySchema, response: { 200: PlatformMeResponseSchema } } },
     async (request, reply) => {
       const { email, password } = request.body;
+      const normalizedEmail = email.trim().toLowerCase();
       const [admin] = await core.db.select().from(platformAdmins).where(eq(platformAdmins.email, email)).limit(1);
+      const scope = { tenantId: null, action: 'platform.login_failed', accountId: admin?.id ?? null, email: normalizedEmail, lastLoginAt: admin?.lastLoginAt ?? null };
+      await assertNotLockedOut(core.db, scope);
+      const fail = async (): Promise<never> => {
+        await core.audit.log({
+          tenantId: null,
+          actorType: admin ? 'platform_admin' : 'anonymous',
+          actorId: admin?.id ?? null,
+          action: 'platform.login_failed',
+          entity: admin ? 'platform_admin' : null,
+          entityId: admin?.id ?? null,
+          ip: request.ip,
+          metadata: { email: normalizedEmail },
+        });
+        const { count: failures } = await recentLoginFailures(core.db, scope);
+        if (failures === LOGIN_LOCKOUT.maxFailures) {
+          await core.audit.log({
+            tenantId: null,
+            actorType: 'anonymous',
+            action: 'platform.login_locked',
+            entity: admin ? 'platform_admin' : null,
+            entityId: admin?.id ?? null,
+            ip: request.ip,
+            metadata: { email: normalizedEmail, failures },
+          });
+        }
+        throw new AppError(401, 'INVALID_CREDENTIALS', 'E-mail ou senha incorretos.');
+      };
       if (!admin) {
         await verifyAgainstDummy(password);
-        await core.audit.log({ tenantId: null, actorType: 'anonymous', action: 'platform.login_failed', ip: request.ip, metadata: { email } });
-        throw new AppError(401, 'INVALID_CREDENTIALS', 'E-mail ou senha incorretos.');
+        return fail();
       }
-      if (!(await verifyPassword(admin.passwordHash, password))) {
-        await core.audit.log({ tenantId: null, actorType: 'platform_admin', actorId: admin.id, action: 'platform.login_failed', ip: request.ip });
-        throw new AppError(401, 'INVALID_CREDENTIALS', 'E-mail ou senha incorretos.');
-      }
+      if (!(await verifyPassword(admin.passwordHash, password))) return fail();
       const session = await core.auth.createPlatformSession(admin, meta(request));
       await core.db.update(platformAdmins).set({ lastLoginAt: new Date() }).where(eq(platformAdmins.id, admin.id));
       await core.audit.log({ tenantId: null, actorType: 'platform_admin', actorId: admin.id, action: 'platform.login', ip: request.ip });

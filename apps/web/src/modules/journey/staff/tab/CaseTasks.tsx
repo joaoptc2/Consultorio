@@ -73,7 +73,7 @@ function TaskRow({
         />
         <span
           className={cn(
-            'flex size-6 items-center justify-center rounded-[0.5rem] border-2 transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2',
+            'flex size-6 items-center justify-center rounded-[min(0.5rem,var(--jr-radius-input))] border-2 transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2',
             done ? 'border-primary bg-primary text-primary-fg' : 'border-border bg-surface',
             !editable && 'opacity-70',
           )}

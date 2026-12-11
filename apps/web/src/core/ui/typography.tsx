@@ -4,7 +4,32 @@ import { Link } from 'react-router';
 import { useT } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 
-/** Caps, letter-spaced label (“PROCEDIMENTO”, “PRÓXIMOS COMPROMISSOS”). */
+/**
+ * Typography roles (white label): titles use the theme heading font (`font-heading`), eyebrows use
+ * the text font. Pick the role, not the tag: a caps label rendered as `<h2>` stays an eyebrow, and a
+ * section title never forces `font-sans` back.
+ */
+
+/** Section / card title role (“Para fazer agora”, “Sua jornada”). Heading font, bold. Defaults to `<h2>`. */
+export function SectionTitle({
+  children,
+  as: Tag = 'h2',
+  className,
+  id,
+}: {
+  children: ReactNode;
+  as?: ElementType;
+  className?: string;
+  id?: string;
+}) {
+  return (
+    <Tag id={id} className={cn('font-heading text-base font-bold leading-tight', className)}>
+      {children}
+    </Tag>
+  );
+}
+
+/** Eyebrow role: caps, letter-spaced label (“PROCEDIMENTO”, “PRÓXIMOS COMPROMISSOS”), always in the text font. */
 export function SectionLabel({
   children,
   as: Tag = 'p',
@@ -55,7 +80,7 @@ export function PageHeader({ eyebrow, title, description, actions, backTo, backL
         {backTo ? (
           <Link
             to={backTo}
-            className="-ml-2 mb-2 inline-flex h-9 items-center gap-1 rounded-full pl-1 pr-3 text-sm font-semibold text-text-muted hover:bg-surface-muted hover:text-text"
+            className="-ml-2 mb-2 inline-flex h-9 items-center gap-1 rounded-control pl-1 pr-3 text-sm font-semibold text-text-muted hover:bg-surface-muted hover:text-text"
           >
             <ChevronLeft className="size-[1.125rem]" aria-hidden="true" />
             {backLabel ?? t('common.back')}

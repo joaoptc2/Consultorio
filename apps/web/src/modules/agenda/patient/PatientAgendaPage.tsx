@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { errorMessage } from '@/core/api';
 import { useT } from '@/core/i18n';
-import { useTenant } from '@/core/tenant';
+import { useBootstrap } from '@/core/tenant';
 import { EmptyState, ErrorState, PageHeader, SectionLabel, useToast } from '@/core/ui';
 import { AGENDA_PARAMS } from '../api';
 import { useConfirmAppointment, usePatientAppointments } from '../hooks/queries';
@@ -21,7 +21,7 @@ import { RescheduleSheet } from './RescheduleSheet';
 export default function PatientAgendaPage() {
   useAgendaPatientRealtime();
   const t = useT();
-  const tenant = useTenant();
+  const brand = useBootstrap().theme.brand;
   const toast = useToast();
   const query = usePatientAppointments();
   const confirm = useConfirmAppointment();
@@ -70,7 +70,7 @@ export default function PatientAgendaPage() {
           className="mt-6"
           icon={CalendarDays}
           title={t('agenda.patient.empty.title')}
-          description={t('agenda.patient.empty.description', { clinic: tenant.name })}
+          description={t('agenda.patient.empty.description', { clinic: brand.name })}
         />
       ) : (
         <>

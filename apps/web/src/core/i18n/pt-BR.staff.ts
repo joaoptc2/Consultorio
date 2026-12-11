@@ -171,6 +171,7 @@ export const staffMessages = {
   'settings.modules.saveError': 'Não foi possível salvar',
   'settings.modules.forbiddenField': 'Este ajuste só pode ser alterado pelo operador da plataforma.',
   'settings.modules.noEditable': 'Este módulo não tem ajustes editáveis pela clínica.',
+  'settings.modules.ownPage': 'Os ajustes deste módulo ficam em {page}.',
   'settings.modules.empty.title': 'Nenhum módulo ativo',
   'settings.modules.empty.description': 'Os módulos são ativados pelo operador da plataforma.',
 

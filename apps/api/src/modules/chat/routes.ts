@@ -23,7 +23,7 @@ import {
   OkResponseSchema,
 } from '@jornada/shared';
 import type { FastifyRequest } from 'fastify';
-import { auditActor } from '../../core/audit/index.js';
+import { auditActor, auditPatientRead, searchAuditMetadata } from '../../core/audit/index.js';
 import { Errors } from '../../core/http/errors.js';
 import { requirePermission } from '../../core/http/guards.js';
 import type { ModuleContext, ZodFastifyInstance } from '../../core/modules/types.js';
@@ -131,7 +131,17 @@ export async function chatRoutes(app: ZodFastifyInstance, ctx: ModuleContext, ch
   app.get(
     '/conversations',
     { onRequest: read, schema: { querystring: ChatConversationListQuerySchema, response: { 200: ChatConversationListResponseSchema } } },
-    async (request) => chat.listConversations(request.user.tenantId, request.user.id, request.query),
+    async (request) => {
+      const result = await chat.listConversations(request.user.tenantId, request.user.id, request.query);
+      if (request.query.q?.trim()) {
+        await auditPatientRead(ctx.audit, request, {
+          action: 'chat.conversation.search',
+          entity: 'chat_conversation',
+          metadata: searchAuditMetadata(request.query.q, result.items.map((c) => c.patient.id)),
+        });
+      }
+      return result;
+    },
   );
 
   app.get(
@@ -140,6 +150,12 @@ export async function chatRoutes(app: ZodFastifyInstance, ctx: ModuleContext, ch
     async (request) => {
       const detail = await chat.detailById(request.user.tenantId, request.params.id);
       if (!detail) throw Errors.notFound('Conversa não encontrada.');
+      await auditPatientRead(ctx.audit, request, {
+        action: 'chat.conversation.detail',
+        entity: 'chat_conversation',
+        entityId: detail.id,
+        patientId: detail.patient.id,
+      });
       return detail;
     },
   );
@@ -258,6 +274,12 @@ export async function chatRoutes(app: ZodFastifyInstance, ctx: ModuleContext, ch
       const patient = await chat.findPatient(tenantId, request.params.patientId);
       if (!patient) throw Errors.notFound('Paciente não encontrado.');
       const conversation = await chat.ensureConversation(tenantId, patient.id);
+      await auditPatientRead(ctx.audit, request, {
+        action: 'chat.conversation.detail',
+        entity: 'chat_conversation',
+        entityId: conversation.id,
+        patientId: patient.id,
+      });
       return (await chat.detailById(tenantId, conversation.id))!;
     },
   );

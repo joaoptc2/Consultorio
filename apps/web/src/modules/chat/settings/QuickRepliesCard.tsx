@@ -186,7 +186,7 @@ export function QuickRepliesCard() {
                     type="button"
                     onClick={() => void move(index, -1)}
                     disabled={index === 0 || reorder.isPending}
-                    className="flex size-8 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted hover:text-text disabled:opacity-30"
+                    className="flex size-8 items-center justify-center rounded-control text-text-muted hover:bg-surface-muted hover:text-text disabled:opacity-30"
                     aria-label={t('chat.quickReplies.moveUp', { title: reply.title })}
                   >
                     <ArrowUp className="size-4" aria-hidden="true" />
@@ -195,14 +195,14 @@ export function QuickRepliesCard() {
                     type="button"
                     onClick={() => void move(index, 1)}
                     disabled={index === items.length - 1 || reorder.isPending}
-                    className="flex size-8 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted hover:text-text disabled:opacity-30"
+                    className="flex size-8 items-center justify-center rounded-control text-text-muted hover:bg-surface-muted hover:text-text disabled:opacity-30"
                     aria-label={t('chat.quickReplies.moveDown', { title: reply.title })}
                   >
                     <ArrowDown className="size-4" aria-hidden="true" />
                   </button>
                 </div>
                 <div className="min-w-0 flex-1 pt-1">
-                  <p className="inline-flex max-w-full items-center rounded-full border-[1.5px] border-border px-3 py-1 text-[0.8125rem] font-semibold">
+                  <p className="inline-flex max-w-full items-center rounded-control border-[1.5px] border-border px-3 py-1 text-[0.8125rem] font-semibold">
                     <span className="truncate">{reply.title}</span>
                   </p>
                   <p className="mt-1.5 line-clamp-2 whitespace-pre-line text-[0.875rem] leading-snug text-text-muted">{reply.body}</p>
@@ -211,7 +211,7 @@ export function QuickRepliesCard() {
                   <button
                     type="button"
                     onClick={() => setEditor({ mode: 'edit', reply })}
-                    className="flex size-10 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted hover:text-text"
+                    className="flex size-10 items-center justify-center rounded-control text-text-muted hover:bg-surface-muted hover:text-text"
                     aria-label={t('chat.quickReplies.edit', { title: reply.title })}
                   >
                     <Pencil className="size-4" aria-hidden="true" />
@@ -219,7 +219,7 @@ export function QuickRepliesCard() {
                   <button
                     type="button"
                     onClick={() => setToDelete(reply)}
-                    className="flex size-10 items-center justify-center rounded-full text-text-muted hover:bg-danger-soft hover:text-danger"
+                    className="flex size-10 items-center justify-center rounded-control text-text-muted hover:bg-danger-soft hover:text-danger"
                     aria-label={t('chat.quickReplies.delete', { title: reply.title })}
                   >
                     <Trash2 className="size-4" aria-hidden="true" />

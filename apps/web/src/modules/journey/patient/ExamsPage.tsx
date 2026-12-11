@@ -61,7 +61,7 @@ function ExamsContent({ data }: { data: JourneyMeExamsResponse }) {
     <>
       <Card padding="md" className="mt-6">
         <div className="mb-3.5 flex items-baseline justify-between gap-3">
-          <h2 className="font-sans text-base font-bold leading-tight">{t('journey.exams.progress')}</h2>
+          <h2 className="font-heading text-base font-bold leading-tight">{t('journey.exams.progress')}</h2>
           <span className="text-[0.9375rem] font-semibold text-text-muted">{t('journey.exams.sentOf', { sent: summary.sent, total: summary.total })}</span>
         </div>
         <ProgressBar value={summary.sent} max={summary.total} label={t('journey.exams.progress')} className="h-2" />
@@ -120,12 +120,12 @@ function ExamCard({ exam, canSend, maxFiles, onSend }: { exam: JourneyExamDto; c
   return (
     <Card padding="none" className="flex flex-col gap-3 p-4 pr-5">
       <div className="flex items-start gap-3.5">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-[0.75rem] bg-accent-soft text-accent">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-[min(0.75rem,var(--jr-radius-input))] bg-accent-soft text-accent">
           <FlaskConical className="size-5" strokeWidth={1.75} aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <h3 className="font-sans text-[0.9375rem] font-semibold leading-snug">{exam.name}</h3>
+            <h3 className="font-heading text-[0.9375rem] font-semibold leading-snug">{exam.name}</h3>
             <Badge tone={examStatusTone(exam.status)} size="sm">
               {t(`journey.exam.status.${exam.status}`)}
             </Badge>
@@ -167,7 +167,7 @@ function ExamCard({ exam, canSend, maxFiles, onSend }: { exam: JourneyExamDto; c
 function ExamsSkeleton() {
   return (
     <div className="mt-6 flex flex-col gap-3" aria-busy="true">
-      <Skeleton className="h-28 rounded-card!" />
+      <Skeleton className="h-28 rounded-card" />
       {[0, 1, 2].map((i) => (
         <Skeleton key={i} className="h-32 rounded-card" />
       ))}

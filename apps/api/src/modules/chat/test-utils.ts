@@ -4,6 +4,7 @@
 import type { ChatMessage } from '@jornada/shared';
 import type { TestApp, TestTenant, TestUser } from '../../test/helpers.js';
 import { FAKE_PDF, multipart } from '../../test/multipart.js';
+import { initialTheme } from '../../core/platform/tenants.js';
 
 export interface ChatWorld {
   tenant: TestTenant;
@@ -18,8 +19,11 @@ export const BASE = '/api/m/chat';
 
 /** Tenant with chat enabled (optional settings) + admin, staff (“Ana · Atendimento”), doctor and two patients. */
 export async function chatWorld(t: TestApp, opts: { settings?: Record<string, unknown>; modules?: ('journey' | 'agenda')[]; name?: string; timezone?: string } = {}): Promise<ChatWorld> {
+  const name = opts.name ?? 'Fadel Clinic';
   const tenant = await t.factory.tenant({
-    name: opts.name ?? 'Fadel Clinic',
+    name,
+    // Like a clinic created on the platform: the brand (what patients see) starts as the clinic name.
+    theme: initialTheme(name),
     timezone: opts.timezone,
     modules: {
       chat: { enabled: true, settings: opts.settings ?? {} },

@@ -134,7 +134,7 @@ function ToastView({ item, onDismiss }: { item: ToastItem; onDismiss: () => void
       <button
         type="button"
         onClick={onDismiss}
-        className="-mr-1 flex size-7 shrink-0 items-center justify-center rounded-full opacity-70 hover:opacity-100"
+        className="-mr-1 flex size-7 shrink-0 items-center justify-center rounded-control opacity-70 hover:opacity-100"
         aria-label={coreT('ui.close')}
       >
         <X className="size-4" aria-hidden="true" />

@@ -31,7 +31,7 @@ function CasesPanelContent() {
   return (
     <Card as="section" padding="none" className="px-5 pb-3 pt-6 sm:px-6 sm:pt-[1.625rem]" aria-labelledby="journey-cases-title">
       <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id="journey-cases-title" className="font-sans text-[1.125rem] font-bold leading-tight">
+        <h2 id="journey-cases-title" className="font-heading text-[1.125rem] font-bold leading-tight">
           {title}
         </h2>
         <p className="text-[0.875rem] text-text-muted">{t('journey.cases.sortedBySurgery')}</p>

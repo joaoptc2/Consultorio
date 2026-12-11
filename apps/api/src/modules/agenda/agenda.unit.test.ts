@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { AGENDA_GOOGLE_PRIVACY_NOTICE_VERSION, AgendaSettingsSchema, effectiveGooglePrivacy } from '@jornada/shared';
 import type { GoogleEvent } from './google/gateway.js';
 import { GoogleApiError } from './google/gateway.js';
 import { GOOGLE_PROP_APPOINTMENT, GOOGLE_PROP_TENANT, buildEventInput, eventSummary, eventTimes, ourAppointmentId } from './google/mapping.js';
@@ -179,10 +180,25 @@ describe('google mapping', () => {
     expect(input.start).toEqual({ dateTime: '2026-12-20T10:00:00.000Z', timeZone: TZ });
     expect(input.status).toBe('tentative');
     expect(input.extendedProperties.private).toEqual({ [GOOGLE_PROP_TENANT]: TENANT, [GOOGLE_PROP_APPOINTMENT]: APPT });
-    expect(input.description).toContain('Internação às 05:30');
+    // Admission time and hospital address only in `full` (SEC-6).
+    expect(input.description).not.toContain('Internação');
     expect(input.description).not.toContain('dipirona');
     expect(input.description).not.toContain('Telefone');
-    expect(input.location).toBe('Hospital Vila Serena, Av. Brigadeiro, 1200');
+    expect(input.location).toBe('Hospital Vila Serena');
+    const full = buildEventInput(view({ status: 'pending_confirmation' }), { tenantId: TENANT, clinicName: 'Fadel Clinic', timeZone: TZ, privacy: 'full', appointmentUrl: null });
+    expect(full.description).toContain('Internação às 05:30');
+    expect(full.location).toBe('Hospital Vila Serena, Av. Brigadeiro, 1200');
+  });
+
+  it('privacy modes with personal data apply only after the acknowledgement (SEC-6)', () => {
+    const ack = (mode: 'full' | 'name_and_type', noticeVersion = AGENDA_GOOGLE_PRIVACY_NOTICE_VERSION) => ({ mode, userId: 'u', userName: 'Admin', at: '2026-12-01T00:00:00Z', noticeVersion });
+    expect(AgendaSettingsSchema.parse({}).googleEventPrivacy).toBe('type_only');
+    expect(effectiveGooglePrivacy({ googleEventPrivacy: 'full', googleEventPrivacyAck: null })).toBe('type_only');
+    expect(effectiveGooglePrivacy({ googleEventPrivacy: 'name_and_type' })).toBe('type_only');
+    expect(effectiveGooglePrivacy({ googleEventPrivacy: 'full', googleEventPrivacyAck: ack('name_and_type') })).toBe('type_only');
+    expect(effectiveGooglePrivacy({ googleEventPrivacy: 'name_and_type', googleEventPrivacyAck: ack('full') })).toBe('name_and_type');
+    expect(effectiveGooglePrivacy({ googleEventPrivacy: 'full', googleEventPrivacyAck: ack('full') })).toBe('full');
+    expect(effectiveGooglePrivacy({ googleEventPrivacy: 'full', googleEventPrivacyAck: ack('full', 0) })).toBe('type_only');
   });
 
   it('recognises only events of the same tenant', () => {
@@ -212,12 +228,13 @@ describe('google OAuth state + errors', () => {
   const secret = 'unit-test-secret-unit-test-secret-0123456789';
   it('round trip, expiry and key separation', async () => {
     const now = new Date('2026-12-10T12:00:00Z');
-    const state = await signOAuthState({ tenantId: TENANT, userId: APPT, returnBase: 'https://fadel.exemplo.com', nonce: 'n1' }, secret, now);
+    const state = await signOAuthState({ tenantId: TENANT, userId: APPT, returnBase: 'https://fadel.exemplo.com', nonce: 'n1', sessionId: 's1' }, secret, now);
     expect(await verifyOAuthState(state, secret, new Date(now.getTime() + 9 * 60_000))).toEqual({
       tenantId: TENANT,
       userId: APPT,
       returnBase: 'https://fadel.exemplo.com',
       nonce: 'n1',
+      sessionId: 's1',
     });
     expect(await verifyOAuthState(state, secret, new Date(now.getTime() + 11 * 60_000))).toBeNull();
     expect(await verifyOAuthState(state, `${secret}x`, now)).toBeNull();

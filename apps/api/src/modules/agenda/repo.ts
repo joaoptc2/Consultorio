@@ -1,5 +1,6 @@
 import { type SQL, and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { parseThemeSafe } from '@jornada/shared';
 import type {
   AgendaAppointmentDto,
   AgendaAppointmentKind,
@@ -222,10 +223,20 @@ export function toSummary(v: AppointmentView): AgendaAppointmentSummary {
   };
 }
 
-/** Clinic name + time zone (for texts and "por dia" calculations). */
-export async function tenantInfo(db: Db, tenantId: string): Promise<{ name: string; timezone: string; slug: string }> {
-  const [row] = await db.select({ name: tenants.name, timezone: tenants.timezone, slug: tenants.slug }).from(tenants).where(eq(tenants.id, tenantId)).limit(1);
-  return { name: row?.name ?? 'Clínica', timezone: row?.timezone || 'America/Sao_Paulo', slug: row?.slug ?? 'clinica' };
+/**
+ * Clinic identity + time zone (for texts and "por dia" calculations). `name` is the brand name
+ * (`theme.brand.name`) — what patients see in reminders, .ics files and calendar events — and
+ * `registeredName` the clinic's registered name (internal).
+ */
+export async function tenantInfo(db: Db, tenantId: string): Promise<{ name: string; registeredName: string; timezone: string; slug: string }> {
+  const [row] = await db
+    .select({ name: tenants.name, timezone: tenants.timezone, slug: tenants.slug, theme: tenants.theme })
+    .from(tenants)
+    .where(eq(tenants.id, tenantId))
+    .limit(1);
+  const registeredName = row?.name ?? 'Clínica';
+  const brand = parseThemeSafe(row?.theme ?? {}).brand.name;
+  return { name: brand || registeredName, registeredName, timezone: row?.timezone || 'America/Sao_Paulo', slug: row?.slug ?? 'clinica' };
 }
 
 /** Active users of the tenant by id (validation of patients/professionals). */

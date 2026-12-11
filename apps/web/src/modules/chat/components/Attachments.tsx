@@ -40,13 +40,13 @@ function ImageViewer({ image, onClose }: { image: AttachmentView | null; onClose
             {image?.url ? (
               <a
                 href={downloadUrl(image.url)}
-                className="flex size-11 items-center justify-center rounded-full hover:bg-primary-fg/10"
+                className="flex size-11 items-center justify-center rounded-control hover:bg-primary-fg/10"
                 aria-label={t('chat.attachment.download', { name: image.name })}
               >
                 <Download className="size-5" aria-hidden="true" />
               </a>
             ) : null}
-            <RadixDialog.Close className="flex size-11 items-center justify-center rounded-full hover:bg-primary-fg/10" aria-label={t('ui.close')}>
+            <RadixDialog.Close className="flex size-11 items-center justify-center rounded-control hover:bg-primary-fg/10" aria-label={t('ui.close')}>
               <X className="size-6" aria-hidden="true" />
             </RadixDialog.Close>
           </div>
@@ -56,7 +56,7 @@ function ImageViewer({ image, onClose }: { image: AttachmentView | null; onClose
               if (e.target === e.currentTarget) onClose();
             }}
           >
-            {image?.url ? <img src={image.url} alt={image.name} className="max-h-full max-w-full rounded-[0.75rem] object-contain" /> : null}
+            {image?.url ? <img src={image.url} alt={image.name} className="max-h-full max-w-full rounded-[min(0.75rem,var(--jr-radius-card))] object-contain" /> : null}
           </div>
         </RadixDialog.Content>
       </RadixDialog.Portal>
@@ -74,13 +74,15 @@ function ImageThumb({ attachment, onOpen, single }: { attachment: AttachmentView
       onClick={onOpen}
       disabled={!attachment.url || failed}
       className={cn(
-        'relative block overflow-hidden rounded-[0.75rem] bg-surface-muted focus-visible:outline-offset-[-2px]',
+        'relative block overflow-hidden rounded-[min(0.75rem,var(--jr-radius-card))] bg-surface-muted focus-visible:outline-offset-[-2px]',
         single ? 'aspect-[4/3] w-[15rem] max-w-full' : 'aspect-square w-full',
       )}
       aria-label={t('chat.attachment.openImage', { name: attachment.name })}
     >
       {attachment.url && !failed ? (
-        <img src={attachment.url} alt="" loading="lazy" className="size-full object-cover" onError={() => setFailed(true)} />
+        // Whole image, letterboxed on the neutral surface: portrait exam/document photos stay
+        // recognisable (a center crop of a 3:4 page is mostly blank margin). Fixed box → no layout shift.
+        <img src={attachment.url} alt="" loading="lazy" className="size-full object-contain" onError={() => setFailed(true)} />
       ) : (
         <span className="flex size-full items-center justify-center text-text-muted">
           <ImageOff className="size-6" aria-hidden="true" />
@@ -102,7 +104,7 @@ function FileChip({ attachment, tone }: { attachment: AttachmentView; tone: 'onD
     <>
       <span
         className={cn(
-          'flex size-10 shrink-0 items-center justify-center rounded-[0.625rem]',
+          'flex size-10 shrink-0 items-center justify-center rounded-[min(0.625rem,var(--jr-radius-input))]',
           tone === 'onDark' ? 'bg-primary-fg/15 text-primary-fg' : 'bg-accent-soft text-accent',
         )}
       >
@@ -117,7 +119,7 @@ function FileChip({ attachment, tone }: { attachment: AttachmentView; tone: 'onD
     </>
   );
   const classes = cn(
-    'flex w-[15rem] max-w-full items-center gap-3 rounded-[0.75rem] p-2 pr-3 text-left',
+    'flex w-[15rem] max-w-full items-center gap-3 rounded-[min(0.75rem,var(--jr-radius-card))] p-2 pr-3 text-left',
     tone === 'onDark' ? 'bg-primary-fg/10' : 'bg-surface-muted',
   );
   if (!attachment.url || uploading) return <div className={classes}>{content}</div>;

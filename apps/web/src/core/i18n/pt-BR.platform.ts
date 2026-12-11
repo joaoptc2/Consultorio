@@ -248,6 +248,11 @@ export const platformMessages = {
   'platform.theme.color.eventConsultBorder': 'Borda da consulta',
   'platform.theme.color.eventReturn': 'Retorno',
   'platform.theme.color.eventReturnBorder': 'Borda do retorno',
+  // Texts derived from the theme (only shown in contrast warnings).
+  'platform.theme.color.eventConsultText': 'Texto da consulta na agenda (Informação + Texto)',
+  'platform.theme.color.eventConsultDetail': 'Detalhe da consulta na agenda (Informação + Texto secundário)',
+  'platform.theme.color.eventReturnText': 'Texto do retorno na agenda (Destaque + Texto)',
+  'platform.theme.color.eventReturnDetail': 'Detalhe do retorno na agenda (Destaque + Texto)',
 
   'platform.theme.typography.description': 'Fontes do Google Fonts carregadas no app da clínica.',
   'platform.theme.typography.mode': 'Tipo de configuração',
@@ -298,7 +303,8 @@ export const platformMessages = {
   'platform.theme.texts.changed': 'Alterado',
   'platform.theme.texts.reset': 'Voltar ao padrão: {key}',
   'platform.theme.texts.clearAll': 'Voltar todos ao padrão',
-  'platform.theme.texts.showMore': 'Mostrar mais ({count} restantes)',
+  'platform.theme.texts.showMore.one': 'Mostrar mais ({count} restante)',
+  'platform.theme.texts.showMore.other': 'Mostrar mais ({count} restantes)',
 
   'platform.assets.description': 'Logo e ícone do app. Formatos PNG, JPG, WebP ou SVG.',
   'platform.assets.logo': 'Logo',

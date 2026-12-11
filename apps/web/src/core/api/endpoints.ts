@@ -27,6 +27,17 @@ export const endpoints = {
   me: {
     profile: '/api/me',
     password: '/api/me/password',
+    consents: '/api/me/consents',
+    revokeConsent: (id: string) => `/api/me/consents/${encodeURIComponent(id)}/revoke`,
+    export: '/api/me/export',
+    dataRequests: '/api/me/data-requests',
+  },
+  legal: {
+    current: '/api/public/legal',
+    admin: '/api/admin/legal',
+    publish: (kind: string) => `/api/admin/legal/${encodeURIComponent(kind)}`,
+    dataRequests: '/api/admin/data-requests',
+    resolveRequest: (id: string) => `/api/admin/data-requests/${encodeURIComponent(id)}/resolve`,
   },
   notifications: {
     list: '/api/notifications',
@@ -49,6 +60,9 @@ export const endpoints = {
     invite: (id: string) => `/api/patients/${encodeURIComponent(id)}/invite`,
     disable: (id: string) => `/api/patients/${encodeURIComponent(id)}/disable`,
     enable: (id: string) => `/api/patients/${encodeURIComponent(id)}/enable`,
+    consents: (id: string) => `/api/patients/${encodeURIComponent(id)}/consents`,
+    export: (id: string) => `/api/patients/${encodeURIComponent(id)}/export`,
+    anonymize: (id: string) => `/api/patients/${encodeURIComponent(id)}/anonymize`,
   },
   staff: {
     list: '/api/staff',

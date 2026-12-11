@@ -9,6 +9,32 @@ acompanha tudo por um painel web, com agenda cirúrgica sincronizada com o Googl
 Uma única instalação (um VPS) atende **várias clínicas**: cada uma tem domínio, marca, cores,
 fontes, ícone do app, textos e módulos próprios.
 
+![App do paciente e painel da equipe](docs/screenshots/final/equipe-painel.png)
+
+---
+
+## Início rápido
+
+Requisitos: Node.js 22, pnpm 10 (`corepack enable`) e PostgreSQL 16 com o usuário `jornada` /
+senha `jornada` (passo a passo em [Desenvolvimento local](#desenvolvimento-local)).
+
+```bash
+corepack enable && pnpm install
+createdb -h localhost -U jornada jornada_dev   # senha: jornada
+pnpm db:migrate                                # tabelas do core e dos módulos
+pnpm db:seed                                   # duas clínicas de demonstração
+pnpm dev                                       # API :3000 + app :5173
+```
+
+| Abra | Entre com (senha `demo1234`) |
+|---|---|
+| http://localhost:5173 — app da paciente | `mariana@fadel.demo` |
+| http://localhost:5173/painel — painel da equipe | `ana@fadel.demo` (atendimento) ou `admin@fadel.demo` |
+| http://aurora.localhost:5173 — segunda clínica (outro tema, sem Mensagens) | `luisa@aurora.demo` |
+| http://localhost:5173/plataforma — painel do operador | `admin@plataforma.demo` |
+
+Todos os logins estão em [Logins de demonstração](#logins-de-demonstração).
+
 ---
 
 ## Destaques
@@ -24,8 +50,87 @@ fontes, ícone do app, textos e módulos próprios.
   - `agenda` — Agenda cirúrgica com sincronização bidirecional com o Google Agenda.
 - **PWA instalável** — Android (Chrome → *Instalar app*) e iOS (Safari → *Compartilhar →
   Adicionar à Tela de Início*), com notificações push (Web Push/VAPID).
-- **LGPD** — auditoria de acessos sensíveis, arquivos sempre servidos com autenticação, dados de
-  saúde nunca cacheados no aparelho.
+- **LGPD** — termos e política de privacidade versionados por clínica, com registro de cada
+  aceite; exportação dos dados pelo paciente e pelo admin; anonimização que preserva o prontuário;
+  pedidos do titular; retenção automática; auditoria de quem viu cada paciente; arquivos sempre
+  servidos com autenticação e dados de saúde fora do cache do aparelho.
+
+---
+
+## Funcionalidades
+
+### Core (sempre ativo)
+
+- **Clínicas por domínio**: a clínica é descoberta pelo `Host` da requisição; uma clínica suspensa
+  deixa de abrir o app e o login.
+- **Acesso**: a equipe cadastra o paciente e envia o convite (link, e-mail ou WhatsApp via `wa.me`);
+  o paciente cria a senha e aceita os termos. Recuperação de senha, troca de senha, sessões com
+  renovação e bloqueio após tentativas erradas.
+- **Painel da equipe**: Painel com indicadores dos módulos, Pacientes (ficha com abas dos
+  módulos), Equipe, Notificações e Configurações (clínica, auditoria, privacidade, módulos).
+- **Painel da plataforma** (`/plataforma`): clínicas, domínios, administradores, módulos por
+  clínica e **editor de aparência** com prévia ao vivo — modelos prontos, marca, 29 cores com aviso
+  de contraste, fontes, raios, app instalável, logo, ícone e todos os textos da interface.
+- **PWA por clínica**: manifest, ícones gerados, convite para instalar (Android e iOS), aviso de
+  nova versão, faixa de “sem conexão”, notificações push e central de notificações.
+- **Tempo real e tarefas**: Socket.IO para mensagens e atualizações de tela; pg-boss para
+  lembretes, sincronização e retenção de dados.
+
+### Jornada do paciente (`journey`)
+
+- Caso cirúrgico criado a partir de um modelo de jornada (procedimento, cirurgião, data, local).
+- Início do paciente com contagem regressiva, “Para fazer agora” e a linha do tempo das etapas.
+- Orientações antes e depois da cirurgia: checklists e leituras com “Li e entendi”.
+- Envio de exames (foto ou PDF, com câmera no celular); a equipe aprova ou recusa com motivo.
+- Painel “Pacientes em acompanhamento” com fase e próximo passo; indicador de exames pendentes;
+  modelos e procedimentos editáveis pela clínica; lembrete na véspera de cada orientação.
+
+### Mensagens (`chat`)
+
+- Uma conversa por paciente com a equipe, em tempo real, com anexos e contadores de não lidas.
+- Caixa de entrada da equipe em três colunas: filtros, respostas rápidas, “Encaminhar ao médico”
+  e o resumo do paciente ao lado da conversa.
+- Horário de atendimento com resposta automática fora do expediente e aviso de WhatsApp opcional.
+- Indicador “Mensagens sem resposta”. O canal WhatsApp oficial pode entrar depois como módulo
+  (`ChannelAdapter`).
+
+### Agenda cirúrgica (`agenda`)
+
+- Grade semanal por profissional (cirurgias, consultas e retornos com as cores do tema), detalhe do
+  agendamento, conflito de horário com opção de encaixe, tipos e locais configuráveis.
+- O paciente vê os próximos compromissos, confirma presença, pede remarcação e baixa o `.ics`.
+- Lembretes automáticos (push e mensagem no chat) e lembrete manual pelo app ou pelo WhatsApp.
+- **Google Agenda nos dois sentidos**: cada profissional ou a clínica conecta uma conta; os
+  agendamentos vão para o Google e compromissos de lá bloqueiam o horário aqui. Por padrão o Google
+  recebe só o tipo do compromisso, sem nome de paciente ([detalhes](docs/GOOGLE-CALENDAR.md)).
+
+---
+
+## Telas
+
+Dados de demonstração (`pnpm db:seed`), build de produção.
+
+**App do paciente** — Fadel Clinic, iPhone (390×844)
+
+| Início | Orientações | Exames | Mensagens | Agenda |
+|---|---|---|---|---|
+| <img src="docs/screenshots/final/paciente-inicio.png" width="160" alt="Início do paciente"> | <img src="docs/screenshots/final/paciente-orientacoes.png" width="160" alt="Orientações"> | <img src="docs/screenshots/final/paciente-exames.png" width="160" alt="Exames"> | <img src="docs/screenshots/final/paciente-mensagens.png" width="160" alt="Mensagens"> | <img src="docs/screenshots/final/paciente-agenda.png" width="160" alt="Agenda do paciente"> |
+
+**Painel da equipe** — 1440×900
+
+| Painel | Agenda |
+|---|---|
+| <img src="docs/screenshots/final/equipe-painel.png" width="420" alt="Painel da equipe"> | <img src="docs/screenshots/final/equipe-agenda.png" width="420" alt="Agenda da equipe"> |
+| **Mensagens** | **Ficha do paciente** |
+| <img src="docs/screenshots/final/equipe-mensagens.png" width="420" alt="Mensagens da equipe"> | <img src="docs/screenshots/final/equipe-paciente.png" width="420" alt="Ficha do paciente, aba Jornada"> |
+
+**Plataforma e white label**
+
+| Editor de aparência | Módulos da clínica | Outra clínica (Aurora) |
+|---|---|---|
+| <img src="docs/screenshots/final/plataforma-aparencia.png" width="340" alt="Editor de aparência"> | <img src="docs/screenshots/final/plataforma-modulos.png" width="340" alt="Módulos da clínica"> | <img src="docs/screenshots/final/aurora-inicio.png" width="160" alt="Início na Clínica Aurora"> |
+
+---
 
 ## Perfis de usuário
 
@@ -168,13 +273,20 @@ Abra:
 
 Senha de todos: **`demo1234`**
 
-| Perfil | E-mail |
-|---|---|
-| Administrador da plataforma | `admin@plataforma.demo` |
-| Admin da clínica (Fadel) | `admin@fadel.demo` |
-| Atendimento (staff) | `ana@fadel.demo` |
-| Médicos | `samir@fadel.demo`, `samuel@fadel.demo` |
-| Pacientes | `mariana@fadel.demo`, `juliana@fadel.demo`, `carla@fadel.demo`, `beatriz@fadel.demo`, `fernanda@fadel.demo`, `paula@fadel.demo`, `livia@fadel.demo` |
+| Onde | Perfil | E-mail |
+|---|---|---|
+| Plataforma (`/plataforma`) | Administrador da plataforma | `admin@plataforma.demo` |
+| Fadel Clinic (`localhost`, `fadel.localhost`) — todos os módulos | Admin da clínica | `admin@fadel.demo` |
+| | Atendimento (staff) | `ana@fadel.demo` |
+| | Médicos | `samir@fadel.demo`, `samuel@fadel.demo`, `helena@fadel.demo` (anestesista) |
+| | Pacientes | `mariana@fadel.demo` (pré-operatório, a do protótipo), `juliana@fadel.demo`, `carla@fadel.demo` (pós), `beatriz@fadel.demo`, `fernanda@fadel.demo`, `paula@fadel.demo` (cirurgia hoje), `livia@fadel.demo`, `gabriela@fadel.demo`, `renata@fadel.demo`, `sofia@fadel.demo`, `tatiane@fadel.demo` |
+| Clínica Aurora (`aurora.localhost`) — só `journey` e `agenda` | Admin da clínica | `admin@aurora.demo` |
+| | Atendimento / médico | `clara@aurora.demo`, `rafael@aurora.demo` |
+| | Pacientes | `luisa@aurora.demo`, `camila@aurora.demo`, `isabela@aurora.demo` |
+
+As datas da demonstração são relativas ao dia em que o seed roda (a cirurgia da Mariana fica sempre
+8 dias à frente). `pnpm db:seed --reset` apaga tudo e recria. Com `NODE_ENV=production` o seed só
+roda com `ALLOW_PRODUCTION_SEED=true` e usa senhas aleatórias (decisão FA5).
 
 ### Comandos úteis
 
@@ -184,7 +296,11 @@ pnpm test                          # testes (API usa Postgres real: DATABASE_URL
 pnpm build                         # build de produção (web + api)
 pnpm --filter @jornada/api test    # só os testes da API
 DRIZZLE_SCOPE=journey pnpm --filter @jornada/api db:generate   # nova migração de um escopo
+.github/scripts/check-deploy-config.sh   # arquivos de deploy, como no CI (Docker para Compose/Caddy)
 ```
+
+Módulo novo: o escopo de migração precisa ser registrado em `apps/api/drizzle.config.ts` (passo a passo
+em [`docs/MODULES.md`](docs/MODULES.md#como-criar-um-módulo-novo)).
 
 Imagem de produção local (opcional): `docker build -f deploy/Dockerfile -t jornada-app .`
 
@@ -199,6 +315,7 @@ sudo bash deploy/scripts/install-server.sh        # uma vez, no servidor novo (c
 cp deploy/.env.example deploy/.env && nano deploy/.env
 ./deploy/scripts/deploy.sh                        # build + subida + healthcheck
 ./deploy/scripts/create-platform-admin.sh         # cria o seu acesso de operador
+./deploy/scripts/deploy.sh --no-pull              # depois de mudar o deploy/.env (confere antes de aplicar)
 ```
 
 Passo a passo completo — DNS, HTTPS, Google Cloud, push, e-mail, backups, atualizações e solução
@@ -213,5 +330,7 @@ de problemas — em [`docs/DEPLOY-HOSTINGER.md`](docs/DEPLOY-HOSTINGER.md).
 | [`docs/WHITELABEL.md`](docs/WHITELABEL.md) | Guia do operador: criar clínica, domínio, aparência, ícone, módulos |
 | [`docs/DEPLOY-HOSTINGER.md`](docs/DEPLOY-HOSTINGER.md) | Implantação em VPS Hostinger, passo a passo |
 | [`docs/GOOGLE-CALENDAR.md`](docs/GOOGLE-CALENDAR.md) | Detalhes da sincronização com o Google Agenda |
+| [`docs/modules/`](docs/modules/) | O que cada módulo implementou: [`journey`](docs/modules/journey.md), [`chat`](docs/modules/chat.md), [`agenda`](docs/modules/agenda.md) |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Registro de decisões técnicas |
 | [`docs/prototype/`](docs/prototype/) | Protótipo visual das telas |
+| [`docs/screenshots/final/`](docs/screenshots/final/) | Telas do sistema pronto (as da seção [Telas](#telas)) |

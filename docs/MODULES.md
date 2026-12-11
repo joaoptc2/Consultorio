@@ -173,7 +173,8 @@ bidirecional com o Google Agenda.
 - `agenda_external_events` — calendar_link_id, professional_id, google_event_id, title (conforme privacidade),
   starts_at, ends_at, all_day, status. Eventos criados direto no Google aparecem como bloqueios (“Ocupado”).
 - Settings: `weekDays` (seg–sáb), `dayStart` (“07:00”), `dayEnd` (“19:00”), `slotMinutes` (30), `reminderHoursBefore`
-  ([24]), `googleEventPrivacy` (`full`|`name_and_type`|`type_only`, padrão `name_and_type`), `patientCanReschedule` (true).
+  ([24]), `googleEventPrivacy` (`full`|`name_and_type`|`type_only`, padrão `type_only`; modos com dados de pacientes exigem
+  confirmação do aviso de LGPD por um admin — `googleEventPrivacyAck`, `PUT /google/privacy`), `patientCanReschedule` (true).
 
 ### Regras
 - Conflito: impedir sobreposição para o mesmo profissional (agendamentos não cancelados + eventos externos), com
@@ -190,8 +191,9 @@ bidirecional com o Google Agenda.
 ### Sincronização Google (detalhes em `docs/GOOGLE-CALENDAR.md`, escrito por este módulo)
 - OAuth 2.0 (escopos `calendar.events` e `calendar.calendarlist.readonly`, `access_type=offline`, `prompt=consent`).
   Um único redirect URI (`GOOGLE_OAUTH_REDIRECT_URL`, em `/api/m/agenda/public/google/callback`) atende todos os
-  tenants: o `state` é um JWT assinado `{ tenantId, userId, returnHost, nonce }` (10 min); após trocar o código,
-  redireciona para `https://<returnHost>/painel/configuracoes/agenda?google=connected`.
+  tenants: o `state` é um JWT assinado `{ tenantId, userId, returnHost, nonce, sessionId }` (10 min). O callback
+  redireciona para `https://<returnHost>/painel/configuracoes/agenda?google=finish&code&state` e a página conclui com
+  `POST /google/finish` na mesma sessão que iniciou o fluxo (só então o código é trocado).
 - Admin conecta uma conta (ex.: agenda da clínica) e/ou cada profissional conecta a própria; depois mapeia
   **profissional → calendário** (lista via `calendarList`).
 - **Saída (app → Google)**: criar/alterar/cancelar agendamento enfileira `agenda.google.push` (singleton por
@@ -246,7 +248,34 @@ autorização), `GET /google/connections/:id/calendars`, `PUT /google/links` (pr
 
 ## Como criar um módulo novo
 1. Adicione a chave em `packages/shared/src/modules.ts` (`MODULE_KEYS` + `MODULE_CATALOG`).
-2. API: `apps/api/src/modules/<key>/index.ts` exportando `ApiModuleDefinition`; schema em `schema.ts`; gere migrações
-   com `DRIZZLE_SCOPE=<key> pnpm --filter @jornada/api db:generate`; registre em `apps/api/src/modules/index.ts`.
-3. Web: `apps/web/src/modules/<key>/index.tsx` exportando `WebModuleDefinition`; registre em `apps/web/src/modules/index.ts`.
-4. Ligue o módulo para um tenant em `/plataforma/clinicas/:id/modulos`.
+2. API: `apps/api/src/modules/<key>/index.ts` exportando `ApiModuleDefinition`; tabelas em `schema.ts` (prefixo
+   `<key>_`, `tenant_id` em todas); registre em `apps/api/src/modules/index.ts`.
+3. Migrações: **registre o escopo** no mapa `SCOPES` de `apps/api/drizzle.config.ts`
+   (`<key>: { schema: './src/modules/<key>/schema.ts', out: './src/modules/<key>/migrations' }`) — sem isso o
+   `db:generate` falha com `Unknown DRIZZLE_SCOPE "<key>"` — e gere com
+   `DRIZZLE_SCOPE=<key> pnpm --filter @jornada/api db:generate`. O resto é automático: o migrador (`db:migrate`,
+   `dist/scripts/migrate.js` e o entrypoint do container) percorre os módulos do registro, cada um com a própria
+   tabela de controle (`drizzle.__migrations_<key>`), e a imagem Docker copia `src/modules/*/migrations`.
+4. Web: `apps/web/src/modules/<key>/index.tsx` exportando `WebModuleDefinition` (textos pt-BR em `i18n`, chaves
+   `<key>.*`); registre em `apps/web/src/modules/index.ts`.
+5. Configurações: se houver `clinicEditableSettings`, rotule cada chave em i18n (`<key>.settings.<chave>`) ou crie a
+   página própria com `editsModuleSettings: true` (veja “Convenções de UI” abaixo). Na plataforma (clínica →
+   Módulos), o formulário genérico é usado, a menos que o módulo forneça `platform.settingsPanel` (como chat e agenda).
+6. LGPD: se o módulo guarda dados de pacientes, implemente `exportPatientData` e `anonymizePatient` (e
+   `purgeExpiredData`, se houver retenção) no `ApiModuleDefinition`; filtre sempre por `tenantId`.
+7. Ligue o módulo para um tenant em `/plataforma/clinicas/:id/modulos`.
+
+### Convenções de UI para módulos
+- **Configurações editáveis pela clínica** (`clinicEditableSettings`): ou o módulo tem uma página própria em
+  `staff.settings[]` com `editsModuleSettings: true` (rótulos em pt-BR, controles adequados; Configurações →
+  Módulos mostra só o link para ela, como chat e agenda), ou a clínica usa o formulário genérico. Nesse caso,
+  rotule **cada** chave em i18n como `<módulo>.settings.<chave>` (e, se quiser, `<módulo>.settings.<chave>.hint`),
+  como faz a jornada. Sem rótulo, o formulário mostra o nome técnico da chave.
+- **Home do paciente**: uma seção que renderiza a própria saudação (`<h1>`) declara `greeting: true` em
+  `homeSections`; sem nenhuma, o core mostra “Olá, {nome}”. Seção sem conteúdo deve renderizar `null`
+  (o estado vazio da Home aparece quando todas estão vazias).
+- **Tipografia**: títulos de seção e de card usam a fonte de títulos (`SectionTitle`, `CardHeader` ou
+  `font-heading`); rótulos em caixa alta usam `SectionLabel`/`eyebrow`. Não force `font-sans` em títulos.
+- **Formas**: use `rounded-card`/`rounded-control`/`rounded-input` ou `rounded-[min(<tamanho>,var(--jr-radius-*))]`;
+  `rounded-full` só para círculos (avatares, pontos, contadores).
+- **Textos padrão** não citam variáveis de ambiente, caminhos do repositório nem cores fixas (as cores vêm do tema).

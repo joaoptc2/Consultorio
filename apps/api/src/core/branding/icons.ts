@@ -1,5 +1,5 @@
 import sharp, { type Metadata } from 'sharp';
-import type { ThemeConfig } from '@jornada/shared';
+import { ICON_INITIALS_COPY_KEY, iconInitials, type ThemeConfig } from '@jornada/shared';
 import { AppError } from '../http/errors.js';
 
 /** Icon files generated for every tenant (uploaded `icon_source` or the default initials icon). */
@@ -30,29 +30,11 @@ export const MASKABLE_SAFE_ZONE = 0.8;
 /** Working resolution of the normalized (square) uploaded icon. */
 const MASTER_SIZE = 1024;
 
-/** Key in `theme.copy` that overrides the initials of the default icon (1–3 characters). */
-export const ICON_INITIALS_COPY_KEY = 'pwa.iconInitials';
+/** Initials of the default icon: shared with the appearance editor preview (see `@jornada/shared`). */
+export { ICON_INITIALS_COPY_KEY, iconInitials };
 
 function xmlEscape(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
-}
-
-/**
- * Initials shown on the default icon: `theme.copy['pwa.iconInitials']` when set, otherwise the
- * first letter of the first two words of `brand.shortName` (falling back to `brand.name`).
- */
-export function iconInitials(theme: ThemeConfig): string {
-  const override = theme.copy[ICON_INITIALS_COPY_KEY]?.trim();
-  if (override) return [...override.toLocaleUpperCase('pt-BR')].slice(0, 3).join('');
-  const fromWords = (text: string): string =>
-    text
-      .split(/[\s\-_.]+/)
-      .map((w) => [...w].find((ch) => /[\p{L}\p{N}]/u.test(ch)) ?? '')
-      .filter(Boolean)
-      .slice(0, 2)
-      .join('')
-      .toLocaleUpperCase('pt-BR');
-  return fromWords(theme.brand.shortName) || fromWords(theme.brand.name) || '•';
 }
 
 /** SVG of the default icon: initials (primaryFg) over the primary color. */

@@ -3,7 +3,7 @@ import { ChevronRight, MessageCircle } from 'lucide-react';
 import { Link } from 'react-router';
 import { useT } from '@/core/i18n';
 import { useModuleSettings } from '@/core/modules';
-import { useTenant } from '@/core/tenant';
+import { useBootstrap } from '@/core/tenant';
 import { PATIENT_CHAT_PATH } from '../api';
 import { usePatientUnreadCount } from '../hooks/queries';
 import { teamInitials } from '../lib/format';
@@ -15,14 +15,15 @@ import { teamInitials } from '../lib/format';
  */
 export function UnreadHomeSection() {
   const t = useT();
-  const tenant = useTenant();
+  // Patient-facing identity: the brand, not the registered clinic name.
+  const brand = useBootstrap().theme.brand;
   const settings = useModuleSettings<Partial<ChatPublicSettings>>('chat');
   const unread = usePatientUnreadCount();
   const count = unread.data ?? 0;
   if (count <= 0) return null;
 
-  const team = settings.teamName?.trim() || t('chat.team.fallbackName', { clinic: tenant.name });
-  const initials = settings.teamInitials?.trim() || teamInitials(tenant.name);
+  const team = settings.teamName?.trim() || t('chat.team.fallbackName', { clinic: brand.name });
+  const initials = settings.teamInitials?.trim() || teamInitials(brand.shortName || brand.name);
 
   return (
     <section aria-label={t('chat.home.label')} className="mt-7">

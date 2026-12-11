@@ -11,6 +11,7 @@ import {
 } from './core/auth';
 import { useT } from './core/i18n';
 import { AuthLayout, PatientLayout, PlatformLayout, StaffLayout } from './core/layouts';
+import { ConsentGate } from './core/privacy';
 import { type WebModuleDefinition, collectPatientRoutes, collectSettings, collectStaffRoutes } from './core/modules';
 import { PwaManager } from './core/pwa';
 import { RealtimeBridge } from './core/realtime';
@@ -20,19 +21,23 @@ import InvitePage from './pages/auth/Invite';
 import LoginPage from './pages/auth/Login';
 import ResetPasswordPage from './pages/auth/ResetPassword';
 import NotFoundPage from './pages/NotFound';
+import LegalDocumentPage from './pages/legal/LegalDocumentPage';
 import AccountPage from './pages/patient/Account';
 import HomePage from './pages/patient/Home';
 import NotificationsPage from './pages/patient/Notifications';
+import PrivacyPage from './pages/patient/Privacy';
 
 // Team and platform areas are code-split (the patient app is the mobile entry point).
 const DashboardPage = lazy(() => import('./pages/staff/Dashboard'));
 const PatientsPage = lazy(() => import('./pages/staff/Patients'));
 const PatientDetailPage = lazy(() => import('./pages/staff/PatientDetail'));
 const TeamPage = lazy(() => import('./pages/staff/Team'));
+const StaffNotificationsPage = lazy(() => import('./pages/staff/Notifications'));
 const SettingsLayout = lazy(() => import('./pages/staff/settings/Settings').then((m) => ({ default: m.SettingsLayout })));
 const SettingsEntryPage = lazy(() => import('./pages/staff/settings/Settings').then((m) => ({ default: m.SettingsEntryPage })));
 const ClinicSettingsPage = lazy(() => import('./pages/staff/settings/ClinicSettings'));
 const AuditLogPage = lazy(() => import('./pages/staff/settings/AuditLog'));
+const PrivacySettingsPage = lazy(() => import('./pages/staff/settings/PrivacySettings'));
 const ModulesSettingsPage = lazy(() => import('./pages/staff/settings/ModulesSettings'));
 const PlatformLoginPage = lazy(() => import('./pages/platform/Login'));
 const TenantsPage = lazy(() => import('./pages/platform/Tenants'));
@@ -125,19 +130,24 @@ export function createAppRoutes({ modules, platformOnly = false }: AppRoutesOpti
             { path: 'convite/:token', element: <InvitePage /> },
             { path: 'recuperar-senha', element: <ForgotPasswordPage /> },
             { path: 'redefinir-senha/:token', element: <ResetPasswordPage /> },
+            { path: 'termos', element: <LegalDocumentPage kind="terms" /> },
+            { path: 'privacidade', element: <LegalDocumentPage kind="privacy" /> },
           ],
         },
         {
           path: '/',
           element: (
             <RequirePatient>
-              <PatientLayout />
+              <ConsentGate>
+                <PatientLayout />
+              </ConsentGate>
             </RequirePatient>
           ),
           children: [
             { index: true, element: <HomePage /> },
             { path: 'notificacoes', element: <NotificationsPage /> },
             { path: 'conta', element: <AccountPage /> },
+            { path: 'conta/privacidade', element: <PrivacyPage /> },
             ...collectPatientRoutes(modules),
           ],
         },
@@ -152,6 +162,7 @@ export function createAppRoutes({ modules, platformOnly = false }: AppRoutesOpti
             { index: true, element: <DashboardPage /> },
             { path: 'pacientes', element: <PatientsPage /> },
             { path: 'pacientes/:id', element: <PatientDetailPage /> },
+            { path: 'notificacoes', element: <StaffNotificationsPage /> },
             {
               path: 'equipe',
               element: (
@@ -178,6 +189,14 @@ export function createAppRoutes({ modules, platformOnly = false }: AppRoutesOpti
                   ),
                 },
                 { path: 'modulos', element: <ModulesSettingsPage /> },
+                {
+                  path: 'privacidade',
+                  element: (
+                    <RequirePermission permission="patients.privacy">
+                      <PrivacySettingsPage />
+                    </RequirePermission>
+                  ),
+                },
                 ...settingsEntries.map((entry) => ({ path: entry.path, element: <SettingsEntryPage entry={entry} /> })),
               ],
             },

@@ -43,7 +43,7 @@ function Option({
     <label
       htmlFor={id}
       className={cn(
-        'flex min-h-14 cursor-pointer items-center gap-3 rounded-[0.875rem] border px-3 py-2 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-surface',
+        'flex min-h-14 cursor-pointer items-center gap-3 rounded-[min(0.875rem,var(--jr-radius-input))] border px-3 py-2 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-surface',
         checked ? 'border-primary bg-surface-muted/70' : 'border-border hover:bg-surface-muted/50',
       )}
     >
@@ -139,7 +139,7 @@ export function AssignDialog({ open, onOpenChange, conversation }: AssignDialogP
       {team.isPending ? (
         <div className="flex flex-col gap-2" aria-busy="true">
           {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-14 rounded-[0.875rem]!" />
+            <Skeleton key={i} className="h-14 rounded-[min(0.875rem,var(--jr-radius-input))]" />
           ))}
         </div>
       ) : team.isError ? (

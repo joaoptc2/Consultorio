@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { PermissionSchema, RoleSchema } from '../roles.js';
 import { EmailSchema, IsoDateTime, PasswordSchema, PersonNameSchema, PhoneSchema } from './common.js';
+import { LegalDocumentRefSchema } from './privacy.js';
 import { TenantPublicSchema } from './tenant.js';
 
 /**
@@ -49,6 +50,8 @@ export const InviteViewSchema = z.object({
   expiresAt: IsoDateTime,
   /** Patients must accept the terms/privacy policy (LGPD) when creating the password. */
   requiresConsent: z.boolean(),
+  /** Versions shown on the page (`GET /api/public/legal`); empty for team invites. */
+  documents: z.array(LegalDocumentRefSchema),
 });
 export type InviteView = z.infer<typeof InviteViewSchema>;
 
@@ -56,6 +59,8 @@ export type InviteView = z.infer<typeof InviteViewSchema>;
 export const AcceptInviteBodySchema = z.object({
   password: PasswordSchema,
   acceptTerms: z.boolean().optional(),
+  /** Document versions the patient read; a newer version published meanwhile answers 409 `LEGAL_VERSION_CHANGED`. */
+  documents: z.array(LegalDocumentRefSchema).max(2).optional(),
 });
 export type AcceptInviteBody = z.infer<typeof AcceptInviteBodySchema>;
 

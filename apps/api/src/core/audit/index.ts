@@ -53,3 +53,29 @@ export function auditActor(request: FastifyRequest): Pick<AuditEntry, 'tenantId'
   if (admin) return { tenantId: request.tenantOrNull?.id ?? null, actorType: 'platform_admin', actorId: admin.id, ip: request.ip };
   return { tenantId: request.tenantOrNull?.id ?? null, actorType: 'anonymous', actorId: null, ip: request.ip };
 }
+
+/**
+ * Audits a read of patient data by the clinic team (LGPD accountability: who looked at which
+ * patient, when). A patient reading their own data is not audited. Never throws.
+ */
+export async function auditPatientRead(
+  audit: Audit,
+  request: FastifyRequest,
+  entry: { action: string; patientId?: string | null; entity?: string; entityId?: string | null; metadata?: Record<string, unknown> },
+): Promise<void> {
+  const user = request.userOrNull;
+  if (!user || user.role === 'patient') return;
+  await audit.log({
+    ...auditActor(request),
+    action: entry.action,
+    entity: entry.entity ?? 'user',
+    entityId: entry.entityId ?? entry.patientId ?? null,
+    metadata: { ...(entry.patientId ? { patientId: entry.patientId } : {}), ...(entry.metadata ?? {}) },
+  });
+}
+
+/** Metadata for an audited search: never the typed text (it is personal data), only that there was one. */
+export function searchAuditMetadata(q: string | undefined | null, resultPatientIds: string[]): Record<string, unknown> {
+  const query = q?.trim() ?? '';
+  return { search: query.length > 0, queryLength: query.length, resultCount: resultPatientIds.length, patientIds: resultPatientIds.slice(0, 100) };
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HOUR_PX, assignLanes, gridHeight, gridWindow, hourMarks, itemBox, laneStyle, nestOffset, nowOffset, segmentForDay, verticalPosition } from './grid';
+import { HOUR_PX, assignLanes, gridHeight, gridWindow, hourMarks, itemBox, laneStyle, nestOffset, nowOffset, placementStyle, segmentForDay, verticalPosition } from './grid';
 
 const TZ = 'America/Sao_Paulo';
 
@@ -95,13 +95,62 @@ describe('assignLanes', () => {
   });
 
   it('mixes nesting and lanes inside one group', () => {
+    // `b` starts with `a` (no nesting possible): own lane; `c` nests on the most recent item.
     expect(
       lanesOf([
-        { id: 'long', startMin: 420, endMin: 720 },
-        { id: 'nested', startMin: 540, endMin: 600 },
-        { id: 'near', startMin: 555, endMin: 615 },
+        { id: 'a', startMin: 420, endMin: 720 },
+        { id: 'b', startMin: 430, endMin: 700 },
+        { id: 'c', startMin: 540, endMin: 600 },
       ]),
-    ).toEqual({ long: [0, 2, 0], nested: [0, 2, 1], near: [1, 2, 0] });
+    ).toEqual({ a: [0, 2, 0], b: [1, 2, 0], c: [1, 2, 1] });
+  });
+
+  it('splits the nested area between simultaneous items instead of halving the surgery (E2E-4)', () => {
+    // Wed 16: Juliana's surgery 07:00–11:30, Fernanda's consultation 10:00–11:00 and Renata's
+    // anesthesia evaluation 10:00–10:30. Before: lanes=2 halved the surgery and Fernanda got ~30%.
+    const placed = Object.fromEntries(
+      assignLanes([
+        { item: 'surgery', startMin: 420, endMin: 690 },
+        { item: 'consult', startMin: 600, endMin: 660 },
+        { item: 'anesthesia', startMin: 600, endMin: 630 },
+      ]).map((p) => [p.item, p]),
+    );
+    expect(placed.surgery).toMatchObject({ lane: 0, lanes: 1, nest: 0, left: 0, width: 1 });
+    expect(placed.consult).toMatchObject({ lane: 0, lanes: 1, nest: 1, sub: 0, subs: 2 });
+    expect(placed.anesthesia).toMatchObject({ lane: 0, lanes: 1, nest: 1, sub: 1, subs: 2 });
+    expect(placementStyle(placed.surgery!)).toEqual({ left: '0%', width: '100%' });
+    // Smaller indent for siblings (20%), then two equal sub-columns.
+    expect(placementStyle(placed.consult!)).toEqual({ left: '20%', width: '40%' });
+    expect(placementStyle(placed.anesthesia!)).toEqual({ left: '60%', width: '40%' });
+    // Nothing overlaps horizontally between the two nested items.
+    expect(placed.consult!.left + placed.consult!.width).toBeCloseTo(placed.anesthesia!.left);
+  });
+
+  it('reuses a free sub-column and keeps later nested items full width', () => {
+    const placed = Object.fromEntries(
+      assignLanes([
+        { item: 'surgery', startMin: 420, endMin: 780 },
+        { item: 'a', startMin: 600, endMin: 660 },
+        { item: 'b', startMin: 600, endMin: 630 },
+        { item: 'c', startMin: 635, endMin: 650 }, // starts after b ended → b's sub-column
+        { item: 'd', startMin: 690, endMin: 720 }, // alone later → whole nested area
+      ]).map((p) => [p.item, p]),
+    );
+    expect(placed.c).toMatchObject({ nest: 1, sub: 1, subs: 2 });
+    expect(placementStyle(placed.d!)).toEqual({ left: '40%', width: '60%' });
+    expect(Object.values(placed).every((p) => p.lanes === 1)).toBe(true);
+  });
+
+  it('nests inside a lane relative to that lane', () => {
+    const placed = Object.fromEntries(
+      assignLanes([
+        { item: 'a', startMin: 420, endMin: 720 },
+        { item: 'b', startMin: 425, endMin: 720 },
+        { item: 'c', startMin: 540, endMin: 600 },
+      ]).map((p) => [p.item, p]),
+    );
+    expect(placementStyle(placed.b!)).toEqual({ left: '50%', width: '50%' });
+    expect(placementStyle(placed.c!)).toEqual({ left: '70%', width: '30%' });
   });
 
   it('computes horizontal placement per lane and nesting level', () => {

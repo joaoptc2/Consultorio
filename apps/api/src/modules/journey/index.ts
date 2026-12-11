@@ -10,6 +10,7 @@
 import { type ModuleContext, defineModule } from '../../core/modules/types.js';
 import { JourneyCaseContent } from './content.js';
 import { JourneyDomain } from './domain.js';
+import { exportJourneyPatientData } from './privacy.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerPatientRoutes } from './routes/patient.js';
 import { registerStaffRoutes } from './routes/staff.js';
@@ -48,6 +49,8 @@ export const journeyModule = defineModule({
     await registerJobs(domain);
   },
   seedDemo: seedJourneyDemo,
+  // Anonymization keeps journeys untouched: they are the clinical record (no `anonymizePatient`).
+  exportPatientData: exportJourneyPatientData,
 });
 
 export default journeyModule;

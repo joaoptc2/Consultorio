@@ -1,7 +1,8 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  LEGAL_DOCUMENT_KINDS,
   AcceptInviteBodySchema,
   ForgotPasswordBodySchema,
   InviteViewSchema,
@@ -13,36 +14,79 @@ import {
   type Role,
 } from '@jornada/shared';
 import { auditActor } from '../audit/index.js';
-import { patientProfiles, users } from '../db/schema.js';
+import { type UserRow, users } from '../db/schema.js';
 import { AppError, Errors } from '../http/errors.js';
 import { requireAuth } from '../http/guards.js';
-import { passwordResetEmail, resolveEmailLogoUrl } from '../mail/templates.js';
+import { passwordChangedEmail, passwordResetEmail, resolveEmailLogoUrl } from '../mail/templates.js';
+import { assertShownVersions, currentLegalDocuments, recordConsents } from '../privacy/legal.js';
 import type { ZodFastifyInstance } from '../modules/types.js';
 import { loadTenantTheme } from '../tenancy/theme.js';
 import { findTenantUserByEmail, tenantLinkBaseUrl } from '../users/service.js';
 import { ACCESS_COOKIE, REFRESH_COOKIE, clearAuthCookies, setAuthCookies } from './cookies.js';
+import { LOGIN_LOCKOUT, assertNotLockedOut, recentLoginFailures, tenantAccountKey } from './lockout.js';
 import { hashPassword, verifyAgainstDummy, verifyPassword } from './passwords.js';
 import { PASSWORD_RESET_TTL_MS, buildMeResponse } from './service.js';
 
 const TokenParams = z.object({ token: z.string().min(10).max(200) });
 
-function emailKey(request: FastifyRequest): string {
-  const body = request.body as { email?: unknown } | undefined;
-  const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase().slice(0, 254) : '';
-  return `${request.host}|${request.ip}|${email}`;
-}
-
-/** 10 attempts/min per IP + e-mail (+ host) — login and password recovery. */
-export const loginRateLimit = { max: 10, timeWindow: '1 minute', hook: 'preHandler' as const, keyGenerator: emailKey };
-/** Token endpoints (invite/reset): 20/min per IP. */
-const tokenRateLimit = { max: 20, timeWindow: '1 minute', hook: 'onRequest' as const, keyGenerator: (r: FastifyRequest) => `${r.host}|${r.ip}` };
+/** 10 attempts/min per account (tenant + e-mail, whatever the Host spelling or IP) — login and password recovery. */
+export const loginRateLimit = { max: 10, timeWindow: '1 minute', hook: 'preHandler' as const, keyGenerator: tenantAccountKey };
+/** Token endpoints (invite/reset): 20/min per IP (tokens are 256-bit random; this only curbs scanning). */
+const tokenRateLimit = { max: 20, timeWindow: '1 minute', hook: 'onRequest' as const, keyGenerator: (r: FastifyRequest) => `token|${r.ip}` };
 
 function meta(request: FastifyRequest) {
   return { userAgent: request.headers['user-agent'] ?? null, ip: request.ip };
 }
 
+/**
+ * An invite only activates an account that never had a password. Older invite links of an account
+ * that is already active (the team used to "re-invite" for recovery) are refused: recovery is a
+ * password reset link now and never records consent (SEC-4).
+ */
+function assertNotActivated(user: UserRow): void {
+  if (user.passwordHash) {
+    throw new AppError(
+      410,
+      'INVITE_ACCOUNT_ACTIVE',
+      'Esta conta já foi ativada. Para recuperar o acesso, use “Esqueci minha senha” ou peça um link de recuperação à clínica.',
+    );
+  }
+}
+
 export async function authRoutes(app: ZodFastifyInstance): Promise<void> {
   const core = app.core;
+
+  /**
+   * Tells the account owner that the password changed: in-app notification and, when SMTP is
+   * configured, an e-mail (the channel a person who lost the account still reads).
+   */
+  async function notifyPasswordChanged(request: FastifyRequest, user: UserRow, byTeamLink: boolean): Promise<void> {
+    const tenantId = user.tenantId;
+    try {
+      const theme = await loadTenantTheme(core.db, tenantId);
+      const clinic = theme.brand.name;
+      const body = byTeamLink
+        ? `Sua senha foi redefinida por um link de recuperação enviado pela equipe da ${clinic}. Se não foi você, fale com a clínica.`
+        : 'Sua senha foi redefinida. Se não foi você, fale com a clínica.';
+      await core.notify.notify({
+        tenantId,
+        userIds: [user.id],
+        type: byTeamLink ? 'auth.recovery_completed' : 'auth.password_reset',
+        title: 'Senha redefinida',
+        body,
+        push: false,
+        vars: { firstName: user.name.trim().split(/\s+/)[0] ?? user.name },
+      });
+      if (core.mail.enabled && user.email) {
+        const baseUrl = await tenantLinkBaseUrl(core, request);
+        const logoUrl = await resolveEmailLogoUrl(core.branding, tenantId, baseUrl);
+        const mail = passwordChangedEmail({ theme, logoUrl }, { name: user.name, link: `${baseUrl}/entrar`, byTeamLink });
+        await core.mail.send({ to: user.email, subject: mail.subject, fromName: mail.fromName, text: mail.text, html: mail.html });
+      }
+    } catch (err) {
+      request.log.error({ err, userId: user.id }, 'failed to notify password change');
+    }
+  }
 
   app.post(
     '/api/auth/login',
@@ -55,22 +99,42 @@ export async function authRoutes(app: ZodFastifyInstance): Promise<void> {
       const { email, password } = request.body;
       const user = await findTenantUserByEmail(core, tenant.id, email);
       const invalid = new AppError(401, 'INVALID_CREDENTIALS', 'E-mail ou senha incorretos.');
-      if (!user || !user.passwordHash) {
-        await verifyAgainstDummy(password);
-        await core.audit.log({ ...auditActor(request), action: 'auth.login_failed', metadata: { email, reason: 'unknown_or_invited' } });
-        throw invalid;
-      }
-      const ok = await verifyPassword(user.passwordHash, password);
-      if (!ok) {
+      const normalizedEmail = email.trim().toLowerCase();
+      const scope = {
+        tenantId: tenant.id,
+        action: 'auth.login_failed',
+        accountId: user?.id ?? null,
+        email: normalizedEmail,
+        lastLoginAt: user?.lastLoginAt ?? null,
+      };
+      // Per-account lockout (unknown e-mails lock the same way: no account enumeration).
+      await assertNotLockedOut(core.db, scope);
+      const fail = async (entry: { entityId?: string; reason: string }) => {
         await core.audit.log({
           ...auditActor(request),
           action: 'auth.login_failed',
-          entity: 'user',
-          entityId: user.id,
-          metadata: { reason: 'wrong_password' },
+          entity: entry.entityId ? 'user' : null,
+          entityId: entry.entityId ?? null,
+          metadata: { email: normalizedEmail, reason: entry.reason },
         });
+        const { count: failures } = await recentLoginFailures(core.db, scope);
+        if (failures === LOGIN_LOCKOUT.maxFailures) {
+          await core.audit.log({
+            ...auditActor(request),
+            action: 'auth.login_locked',
+            entity: entry.entityId ? 'user' : null,
+            entityId: entry.entityId ?? null,
+            metadata: { email: normalizedEmail, failures, windowMinutes: LOGIN_LOCKOUT.windowMs / 60_000 },
+          });
+        }
         throw invalid;
+      };
+      if (!user || !user.passwordHash) {
+        await verifyAgainstDummy(password);
+        return fail({ reason: 'unknown_or_invited' });
       }
+      const ok = await verifyPassword(user.passwordHash, password);
+      if (!ok) return fail({ entityId: user.id, reason: 'wrong_password' });
       if (user.status !== 'active') {
         throw new AppError(403, 'ACCOUNT_DISABLED', 'Seu acesso está desativado. Fale com a clínica.');
       }
@@ -130,14 +194,18 @@ export async function authRoutes(app: ZodFastifyInstance): Promise<void> {
     async (request) => {
       const tenant = request.tenant;
       const { user, expiresAt } = await core.auth.findUserToken(tenant.id, request.params.token, 'invite');
+      assertNotActivated(user);
       const theme = await loadTenantTheme(core.db, tenant.id);
+      const requiresConsent = user.role === 'patient';
+      const documents = requiresConsent ? (await currentLegalDocuments(core.db, tenant.id)).map((d) => ({ kind: d.kind, version: d.version })) : [];
       return {
         name: user.name,
         email: user.email,
         role: user.role as Role,
         tenantName: theme.brand.name,
         expiresAt: expiresAt.toISOString(),
-        requiresConsent: user.role === 'patient',
+        requiresConsent,
+        documents,
       };
     },
   );
@@ -151,28 +219,38 @@ export async function authRoutes(app: ZodFastifyInstance): Promise<void> {
     async (request, reply) => {
       const tenant = request.tenant;
       const found = await core.auth.findUserToken(tenant.id, request.params.token, 'invite');
+      assertNotActivated(found.user);
       const isPatient = found.user.role === 'patient';
       if (isPatient && request.body.acceptTerms !== true) {
         throw Errors.validation('Para continuar, aceite os termos de uso e a política de privacidade.', [
           { path: 'acceptTerms', message: 'Obrigatório' },
         ]);
       }
+      const documents = isPatient ? await currentLegalDocuments(core.db, tenant.id) : [];
+      if (isPatient) assertShownVersions(documents, request.body.documents, LEGAL_DOCUMENT_KINDS);
       const passwordHash = await hashPassword(request.body.password);
       if (!(await core.auth.consumeUserToken(found.tokenId))) {
         throw new AppError(404, 'INVITE_INVALID', 'Convite inválido ou já utilizado.');
       }
       const now = new Date();
+      // Only a never-activated account gets here (assertNotActivated + the password_hash guard below),
+      // so the consent recorded is the patient's own first acceptance — never a recovery.
       const [user] = await core.db
         .update(users)
         .set({ passwordHash, status: 'active', lastLoginAt: now })
-        .where(and(eq(users.id, found.user.id), eq(users.tenantId, tenant.id)))
+        .where(and(eq(users.id, found.user.id), eq(users.tenantId, tenant.id), isNull(users.passwordHash)))
         .returning();
-      if (isPatient) {
-        await core.db
-          .insert(patientProfiles)
-          .values({ userId: user!.id, tenantId: tenant.id, consentAt: now })
-          .onConflictDoUpdate({ target: patientProfiles.userId, set: { consentAt: now } });
-      }
+      if (!user) throw new AppError(404, 'INVITE_INVALID', 'Convite inválido ou já utilizado.');
+      const consents = isPatient
+        ? await recordConsents(core.db, {
+            tenantId: tenant.id,
+            userId: user.id,
+            documents,
+            channel: 'invite',
+            ip: request.ip,
+            userAgent: request.headers['user-agent'] ?? null,
+          })
+        : [];
       // A new password invalidates every previous session of the account.
       await core.auth.revokeAllUserSessions(tenant.id, user!.id);
       const session = await core.auth.createUserSession({ id: user!.id, tenantId: tenant.id, role: user!.role as Role }, meta(request));
@@ -184,7 +262,9 @@ export async function authRoutes(app: ZodFastifyInstance): Promise<void> {
         entity: 'user',
         entityId: user!.id,
         ip: request.ip,
-        metadata: isPatient ? { consent: true } : {},
+        metadata: isPatient
+          ? { consent: true, documents: consents.map((c) => ({ kind: c.documentKind, version: c.documentVersion, textSha256: c.textSha256 })) }
+          : {},
       });
       if (found.user.status === 'invited') {
         await core.events.emit('user.activated', { tenantId: tenant.id, userId: user!.id, role: user!.role });
@@ -245,15 +325,19 @@ export async function authRoutes(app: ZodFastifyInstance): Promise<void> {
         .set({ passwordHash })
         .where(and(eq(users.id, found.user.id), eq(users.tenantId, tenant.id)));
       await core.auth.revokeAllUserSessions(tenant.id, found.user.id);
+      // `createdBy` = a team member issued this link ("re-invite" of an active account, SEC-4).
+      const issuedBy = found.createdBy;
       await core.audit.log({
         tenantId: tenant.id,
         actorType: 'user',
         actorId: found.user.id,
-        action: 'auth.password_reset',
+        action: issuedBy ? 'auth.recovery_completed' : 'auth.password_reset',
         entity: 'user',
         entityId: found.user.id,
         ip: request.ip,
+        metadata: issuedBy ? { issuedBy } : {},
       });
+      await notifyPasswordChanged(request, found.user, issuedBy !== null);
       clearAuthCookies(reply, core.env);
       return { ok: true as const };
     },

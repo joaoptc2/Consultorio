@@ -35,6 +35,8 @@ export const agendaPaths = {
   // ---- Google Calendar
   googleStatus: m('/google/status'),
   googleConnect: m('/google/connect'),
+  googleFinish: m('/google/finish'),
+  googlePrivacy: m('/google/privacy'),
   googleCalendars: (connectionId: string) => m(`/google/connections/${enc(connectionId)}/calendars`),
   googleConnection: (connectionId: string) => m(`/google/connections/${enc(connectionId)}`),
   googleLinks: m('/google/links'),

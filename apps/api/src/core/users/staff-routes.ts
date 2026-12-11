@@ -143,7 +143,7 @@ export async function staffRoutes(app: ZodFastifyInstance): Promise<void> {
     async (request) => {
       const row = await loadStaff(request.tenant.id, request.params.id);
       const result = await inviteUser(core, { user: row, baseUrl: await tenantLinkBaseUrl(core, request), createdBy: request.user.id });
-      await core.audit.log({ ...auditActor(request), action: 'staff.invite', entity: 'user', entityId: row.id, metadata: { emailed: result.emailed } });
+      await core.audit.log({ ...auditActor(request), action: result.recovery ? 'staff.recovery_issued' : 'staff.invite', entity: 'user', entityId: row.id, metadata: { emailed: result.emailed, staffVisibleLink: result.inviteUrl !== null } });
       return result;
     },
   );

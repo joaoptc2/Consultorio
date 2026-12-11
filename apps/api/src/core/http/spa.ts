@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import fastifyStatic from '@fastify/static';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { type BootstrapResponse, cssVarsToString, googleFontsHref, themeToCssVars } from '@jornada/shared';
+import { type BootstrapResponse, cssVarsToString, googleFontsHref, themeColorScheme, themeToCssVars } from '@jornada/shared';
 import { buildBootstrap, buildPlatformBootstrap } from '../bootstrap/service.js';
 import { ICON_SPECS } from '../branding/icons.js';
 import { escapeHtml } from '../mail/index.js';
@@ -31,13 +31,15 @@ export function serializeForScript(value: unknown): string {
 
 /**
  * Tenant `<head>` fragment injected in index.html (no brand flash, iOS/Android PWA metadata):
- * title, theme-color, apple-mobile-web-app-*, manifest, apple-touch-icon, favicon, Google Fonts,
+ * title, theme-color, color-scheme, apple-mobile-web-app-* (status bar style from the theme
+ * background), manifest, apple-touch-icon, favicon, Google Fonts,
  * `:root{--jr-*}` CSS variables and `window.__BOOTSTRAP__` (same payload as the bootstrap API).
  */
 export function renderTenantHead(bootstrap: BootstrapResponse, opts: { iconVersion: string; nonce: string }): string {
   const { theme } = bootstrap;
   const v = encodeURIComponent(opts.iconVersion);
   const fonts = googleFontsHref(theme);
+  const scheme = themeColorScheme(theme);
   const lines = [
     `<title>${escapeHtml(theme.pwa.appName)}</title>`,
     `<meta name="theme-color" content="${escapeHtml(theme.pwa.themeColor)}">`,
@@ -45,7 +47,9 @@ export function renderTenantHead(bootstrap: BootstrapResponse, opts: { iconVersi
     `<meta name="apple-mobile-web-app-title" content="${escapeHtml(theme.pwa.shortName)}">`,
     '<meta name="apple-mobile-web-app-capable" content="yes">',
     '<meta name="mobile-web-app-capable" content="yes">',
-    '<meta name="apple-mobile-web-app-status-bar-style" content="default">',
+    // Native controls and the iOS status bar follow the theme background (dark themes: light glyphs).
+    `<meta name="color-scheme" content="${scheme}">`,
+    `<meta name="apple-mobile-web-app-status-bar-style" content="${scheme === 'dark' ? 'black-translucent' : 'default'}">`,
     '<link rel="manifest" href="/manifest.webmanifest">',
     `<link rel="apple-touch-icon" sizes="180x180" href="${ICON_SPECS.apple_touch_180.path}?v=${v}">`,
     `<link rel="icon" type="image/png" sizes="32x32" href="${ICON_SPECS.favicon_32.path}?v=${v}">`,
@@ -72,10 +76,17 @@ export function injectHead(template: string, head: string, nonce: string): strin
   return withNonce.replace(/<\/head>/i, () => `${head}\n  </head>`);
 }
 
-/** Loads `index.html` from WEB_DIST_DIR: cached forever in production, reloaded on change otherwise. */
+/** How often production re-checks `index.html` on disk (a redeployed web build is picked up without a restart). */
+const INDEX_RECHECK_MS = 5_000;
+
+/**
+ * Loads `index.html` from WEB_DIST_DIR and reloads it when its mtime changes. In production the
+ * file is stat-ed at most every 5 s (cheap) instead of on every request.
+ */
 export class IndexHtmlLoader {
   private cached: { html: string; mtimeMs: number } | null = null;
   private missingUntil = 0;
+  private checkedAt = 0;
 
   constructor(
     private readonly distDir: string,
@@ -87,11 +98,12 @@ export class IndexHtmlLoader {
   }
 
   async load(): Promise<string | null> {
-    if (this.production && this.cached) return this.cached.html;
     const now = Date.now();
+    if (this.production && this.cached && now - this.checkedAt < INDEX_RECHECK_MS) return this.cached.html;
     if (this.production && now < this.missingUntil) return null;
     try {
       const info = await stat(this.file);
+      this.checkedAt = now;
       if (this.cached && this.cached.mtimeMs === info.mtimeMs) return this.cached.html;
       const html = await readFile(this.file, 'utf8');
       this.cached = { html, mtimeMs: info.mtimeMs };

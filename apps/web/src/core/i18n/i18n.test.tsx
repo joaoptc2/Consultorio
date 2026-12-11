@@ -75,4 +75,18 @@ describe('i18n', () => {
     expect(keys.find((k) => k.key === 'auth.login.title')?.source).toBe('core');
     expect(keys.length).toBe(Object.keys(coreMessages).length + 1);
   });
+
+  it('gives count-based core labels singular and plural forms (no “1 novos”, “1 não lidas”)', () => {
+    // Counters that are not a quantity of things, so they need no plural form.
+    const exempt = new Set<string>(['platform.tenants.moreDomains', 'platform.theme.texts.onlyChanged']);
+    const missing = Object.entries(coreMessages)
+      .filter(([key, text]) => /\{count\}/.test(text) && !/\.(one|other)$/.test(key) && !exempt.has(key))
+      .map(([key]) => key);
+    expect(missing).toEqual([]);
+    const t = createTranslator(coreMessages);
+    expect(t.plural('nav.badge', 1)).toBe('1 novo');
+    expect(t.plural('nav.badge', 3)).toBe('3 novos');
+    expect(t.plural('home.notificationsUnread', 1)).toBe('Notificações, 1 não lida');
+    expect(t.plural('home.notificationsUnread', 2)).toBe('Notificações, 2 não lidas');
+  });
 });

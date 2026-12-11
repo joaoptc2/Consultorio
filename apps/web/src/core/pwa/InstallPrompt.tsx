@@ -94,7 +94,7 @@ export function InstallBanner({ className }: { className?: string }) {
         <button
           type="button"
           onClick={install.dismiss}
-          className="-mr-1 -mt-1 flex size-9 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted hover:text-text"
+          className="-mr-1 -mt-1 flex size-9 shrink-0 items-center justify-center rounded-control text-text-muted hover:bg-surface-muted hover:text-text"
           aria-label={t('install.dismiss')}
         >
           <X className="size-4" aria-hidden="true" />

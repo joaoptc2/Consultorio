@@ -169,3 +169,25 @@ export function passwordResetEmail(branding: EmailBranding, opts: { name: string
   });
   return { subject, text, html, fromName: clinic };
 }
+
+/**
+ * Security notice after a password reset. Per-tenant overrides in `theme.copy`:
+ * `password_changed.email.subject` (placeholders `{firstName}`, `{name}`, `{clinic}`).
+ */
+export function passwordChangedEmail(branding: EmailBranding, opts: { name: string; link: string; byTeamLink: boolean }): RenderedEmail {
+  const { theme } = branding;
+  const clinic = theme.brand.name;
+  const vars = { firstName: firstName(opts.name), name: opts.name, clinic };
+  const subject = themeCopy(theme, 'password_changed.email.subject', 'Sua senha foi alterada — {clinic}', vars);
+  const intro = opts.byTeamLink
+    ? `A senha da sua conta no app da ${clinic} foi redefinida por um link de recuperação enviado pela equipe da clínica.`
+    : `A senha da sua conta no app da ${clinic} foi redefinida.`;
+  const { html, text } = renderBrandedEmail(branding, {
+    preheader: `Aviso de segurança da sua conta no app da ${clinic}.`,
+    greeting: `Olá, ${vars.firstName}!`,
+    paragraphs: [intro, 'Se foi você, nada mais precisa ser feito. Se não foi, fale com a clínica imediatamente.'],
+    action: { label: 'Entrar no app', url: opts.link },
+    footer: 'Este é um aviso automático de segurança.',
+  });
+  return { subject, text, html, fromName: clinic };
+}

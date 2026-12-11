@@ -1,4 +1,4 @@
-import type { ThemeColorKey, ThemeConfig } from '@jornada/shared';
+import { type ThemeColorKey, type ThemeConfig, iconInitials } from '@jornada/shared';
 import { Check, RotateCcw, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { useT } from '@/core/i18n';
@@ -121,7 +121,7 @@ export function PresetsSection({ draft, onChange, onRestore }: SectionProps & { 
               )}
             >
               {/* Swatches show the preset's own colors (data, not brand constants of the app). */}
-              <span className="flex h-12 overflow-hidden rounded-[0.625rem] border border-border" aria-hidden="true">
+              <span className="flex h-12 overflow-hidden rounded-[min(0.625rem,var(--jr-radius-input))] border border-border" aria-hidden="true">
                 {[c.bg, c.surface, c.primary, c.accent, c.sidebarBg].map((color, i) => (
                   <span key={i} className="flex-1" style={{ background: color }} />
                 ))}
@@ -405,6 +405,42 @@ export function ShapeSection({ draft, onChange }: SectionProps) {
 
 // ------------------------------------------------------------------ pwa
 
+/** Font size of the initials, as a fraction of the icon (same scale as the API icon generator). */
+const ICON_INITIALS_SCALE = { 1: 0.5, 2: 0.4, 3: 0.32 } as const;
+
+/**
+ * Sample of the installed app icon. With an uploaded icon: the real generated `icon_192`. Without
+ * one: the same default icon the server generates (`iconInitials` in `primaryFg` over `primary`,
+ * rounded 22%), so the operator previews what the phone will actually show.
+ */
+export function PwaIconSample({ draft, errors, iconUrl }: { draft: ThemeConfig; errors: DraftErrors; iconUrl?: string | null }) {
+  const box = 'flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-[22%]';
+  if (iconUrl) {
+    return (
+      <span className={cn(box, 'border border-border')} style={{ background: errors['pwa.backgroundColor'] ? undefined : draft.pwa.backgroundColor }}>
+        <img src={iconUrl} alt="" className="size-full object-cover" />
+      </span>
+    );
+  }
+  const initials = iconInitials(draft);
+  const chars = Math.min(3, Math.max(1, [...initials].length)) as 1 | 2 | 3;
+  const colorsValid = !errors['colors.primary'] && !errors['colors.primaryFg'];
+  return (
+    <span
+      data-testid="pwa-icon-sample"
+      className={cn(box, 'bg-primary font-bold text-primary-fg')}
+      style={{
+        fontSize: `${56 * ICON_INITIALS_SCALE[chars]}px`,
+        ...(colorsValid ? { background: draft.colors.primary, color: draft.colors.primaryFg } : {}),
+      }}
+      aria-hidden="true"
+      translate="no"
+    >
+      {initials}
+    </span>
+  );
+}
+
 export function PwaSection({ draft, errors, onChange, iconUrl }: SectionProps & { iconUrl?: string | null }) {
   const t = useT();
   const { pwa } = draft;
@@ -445,12 +481,7 @@ export function PwaSection({ draft, errors, onChange, iconUrl }: SectionProps & 
       </div>
       <div className="flex items-center gap-4 rounded-input bg-surface-muted p-4">
         {/* Home-screen sample: icon + short name as the phone shows it. */}
-        <span
-          className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-[1rem] border border-border"
-          style={{ background: errors['pwa.backgroundColor'] ? undefined : pwa.backgroundColor }}
-        >
-          {iconUrl ? <img src={iconUrl} alt="" className="size-full object-cover" /> : <span className="text-lg font-bold">{pwa.shortName.slice(0, 2)}</span>}
-        </span>
+        <PwaIconSample draft={draft} errors={errors} iconUrl={iconUrl} />
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold">{pwa.shortName || '—'}</p>
           <p className="text-[0.8125rem] text-text-muted">{t('platform.theme.pwa.sample')}</p>

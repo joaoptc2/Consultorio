@@ -44,11 +44,11 @@ const ConversationRow = memo(function ConversationRow({ conversation: c, selecte
         to={{ pathname: staffConversationPath(c.id), search }}
         aria-current={selected ? 'page' : undefined}
         className={cn(
-          'flex gap-2.5 rounded-[1rem] px-2.5 py-2.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary',
+          'flex gap-2.5 rounded-[min(1rem,var(--jr-radius-card))] px-2.5 py-2.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary',
           selected ? 'bg-surface-muted' : 'hover:bg-surface-muted/60',
         )}
       >
-        <Avatar name={c.patient.name} src={c.patient.avatarUrl} size="md" className="mt-px size-10! text-[0.75rem]!" decorative />
+        <Avatar name={c.patient.name} src={c.patient.avatarUrl} size="md" className="mt-px size-10 text-[0.75rem]" decorative />
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">
             <p className="min-w-0 flex-1 truncate text-[0.8125rem] font-bold leading-[1.125rem]">{c.patient.name}</p>
@@ -64,7 +64,7 @@ const ConversationRow = memo(function ConversationRow({ conversation: c, selecte
           <div className="mt-1.5 flex min-w-0 items-center gap-2">
             <ChannelTag channel={c.channel} />
             {c.status === 'closed' ? (
-              <span className="inline-flex h-[1.0625rem] items-center rounded-full border border-border px-2 text-[0.625rem] font-bold text-text-muted">
+              <span className="inline-flex h-[1.0625rem] items-center rounded-control border border-border px-2 text-[0.625rem] font-bold text-text-muted">
                 {t('chat.inbox.closedTag')}
               </span>
             ) : null}
@@ -89,14 +89,14 @@ const ConversationRow = memo(function ConversationRow({ conversation: c, selecte
 function RowSkeleton() {
   return (
     <div className="flex gap-2.5 px-2.5 py-2.5" aria-hidden="true">
-      <Skeleton className="size-10 rounded-full!" />
+      <Skeleton className="size-10 rounded-full" />
       <div className="flex-1 space-y-2 pt-0.5">
         <div className="flex justify-between gap-6">
           <Skeleton className="h-4 w-2/5" />
           <Skeleton className="h-3 w-8" />
         </div>
         <Skeleton className="h-3.5 w-4/5" />
-        <Skeleton className="h-[1.0625rem] w-10 rounded-full!" />
+        <Skeleton className="h-[1.0625rem] w-10 rounded-full" />
       </div>
     </div>
   );
@@ -160,7 +160,7 @@ export function ConversationList({ params, selectedId, typing, search, onClearFi
         description={t(filtered ? 'chat.inbox.emptyFiltered.description' : 'chat.inbox.empty.description')}
         action={
           filtered && onClearFilters ? (
-            <button type="button" onClick={onClearFilters} className="min-h-11 rounded-full px-4 text-sm font-semibold text-text underline-offset-4 hover:underline">
+            <button type="button" onClick={onClearFilters} className="min-h-11 rounded-control px-4 text-sm font-semibold text-text underline-offset-4 hover:underline">
               {t('chat.inbox.clearFilters')}
             </button>
           ) : undefined
@@ -191,7 +191,7 @@ export function ConversationList({ params, selectedId, typing, search, onClearFi
         </div>
       ) : hasNextPage ? (
         <div className="flex justify-center pt-2">
-          <button type="button" onClick={() => void fetchNextPage()} className="min-h-11 rounded-full px-4 text-sm font-semibold text-text-muted hover:bg-surface-muted hover:text-text">
+          <button type="button" onClick={() => void fetchNextPage()} className="min-h-11 rounded-control px-4 text-sm font-semibold text-text-muted hover:bg-surface-muted hover:text-text">
             {t('chat.inbox.loadMore')}
           </button>
         </div>

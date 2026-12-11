@@ -30,6 +30,7 @@ import {
   type Role,
   STAFF_ROLES,
   isStaffRole,
+  parseThemeSafe,
 } from '@jornada/shared';
 import { avatarUrl } from '../../core/auth/service.js';
 import { type Db, isUniqueViolation, pgErrorConstraint } from '../../core/db/client.js';
@@ -86,6 +87,8 @@ export interface CreateMessageInput {
   metadata?: Record<string, unknown>;
   /** Enqueue notifications (in-app + push). Default true. */
   deliver?: boolean;
+  /** Mark the message as read by the patient (echo of her own action: no unread badge). */
+  readByPatient?: boolean;
 }
 
 export interface CreatedMessage {
@@ -107,7 +110,10 @@ interface PatientRow {
 }
 
 interface TenantInfo {
+  /** Brand name (`theme.brand.name`), what the patient sees. */
   name: string;
+  /** Initials of the brand name (“Noir Estética” → “NE”). */
+  initials: string;
   timezone: string;
   expires: number;
 }
@@ -162,8 +168,15 @@ export class ChatServiceImpl implements ChatService {
     const now = Date.now();
     const hit = this.tenantCache.get(tenantId);
     if (hit && hit.expires > now) return hit;
-    const [row] = await this.db.select({ name: tenants.name, timezone: tenants.timezone }).from(tenants).where(eq(tenants.id, tenantId)).limit(1);
-    const info: TenantInfo = { name: row?.name ?? '', timezone: row?.timezone ?? 'America/Sao_Paulo', expires: now + TENANT_CACHE_MS };
+    const [row] = await this.db.select({ name: tenants.name, timezone: tenants.timezone, theme: tenants.theme }).from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+    // Patient-facing identity comes from the brand (theme), never the registered clinic name.
+    const theme = parseThemeSafe(row?.theme ?? {});
+    const info: TenantInfo = {
+      name: theme.brand.name || row?.name || '',
+      initials: initials(theme.brand.name || row?.name || ''),
+      timezone: row?.timezone ?? 'America/Sao_Paulo',
+      expires: now + TENANT_CACHE_MS,
+    };
     if (this.tenantCache.size > 5000) this.tenantCache.clear();
     this.tenantCache.set(tenantId, info);
     return info;
@@ -176,7 +189,7 @@ export class ChatServiceImpl implements ChatService {
     const name = s.teamName || (tenant.name ? `Equipe ${tenant.name}` : 'Equipe');
     return {
       name,
-      initials: (s.teamInitials || initials(tenant.name || name)).toLocaleUpperCase('pt-BR'),
+      initials: (s.teamInitials || tenant.initials || initials(name)).toLocaleUpperCase('pt-BR'),
       hoursLabel: s.businessHoursLabel || businessHoursLabel(s.businessHours),
       isOpenNow: isWithinBusinessHours(s.businessHours, at, tenant.timezone),
     };
@@ -465,6 +478,9 @@ export class ChatServiceImpl implements ChatService {
             lastStaffMessageAt: createdAt,
             staffLastReadAt: sql`greatest(coalesce(${chatConversations.staffLastReadAt}, ${NEG_INFINITY}), ${createdAt})`,
           });
+        }
+        if (input.readByPatient && senderType !== 'patient') {
+          patch.patientLastReadAt = sql`greatest(coalesce(${chatConversations.patientLastReadAt}, ${NEG_INFINITY}), ${createdAt})`;
         }
         await tx
           .update(chatConversations)
@@ -941,6 +957,7 @@ export class ChatServiceImpl implements ChatService {
         type: 'chat.assigned',
         title: 'Conversa encaminhada para você',
         body: actor ? `${shortName(actor.name)} encaminhou a conversa com ${patient.name}.` : `Conversa com ${patient.name}.`,
+        vars: { actor: actor ? shortName(actor.name) : '', patient: patient.name },
         url: `/painel/mensagens/${conversation.id}`,
         tag: `chat-${conversation.id}`,
         data: { conversationId: conversation.id, patientId: patient.id },
@@ -1072,6 +1089,8 @@ export class ChatServiceImpl implements ChatService {
       sender,
       body: input.body,
       channel: conversation.channel as ChatChannel,
+      deliver: input.notify !== false,
+      readByPatient: input.readByPatient === true,
     });
     return { conversationId: conversation.id, messageId: message.id };
   }

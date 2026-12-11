@@ -3,7 +3,9 @@ export { InstallBanner, IosInstallSheet, useInstallFlow } from './InstallPrompt'
 export { initInstallCapture, useInstallPrompt } from './install';
 export type { InstallPlatform, InstallPromptApi } from './install';
 export { SW_MESSAGE, sanitizeNotificationUrl } from './messages';
+export { OfflineBanner, useIsOnline, useOfflinePendingQueries } from './offline';
 export { iosVersion, isAndroid, isIos, isStandalone, pushSupported } from './platform';
+export { PushRow } from './PushRow';
 export { PwaManager } from './PwaManager';
 export { postToServiceWorker, registerServiceWorker } from './register';
 export { usePush } from './usePush';

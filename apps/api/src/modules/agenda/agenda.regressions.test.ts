@@ -8,7 +8,8 @@ import type { AgendaAppointmentDto, AgendaRescheduleRequestDto } from '@jornada/
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type TestApp, buildTestApp } from '../../test/helpers.js';
 import { agendaAppointments, agendaCalendarLinks, agendaExternalEvents, agendaGoogleConnections, agendaRescheduleRequests } from './schema.js';
-import { BASE, agendaWorld, at, consultBody, createAppointment, iso } from './test-utils.js';
+import { createCase, createTemplate } from '../journey/test-utils.js';
+import { BASE, agendaWorld, at, consultBody, createAppointment, iso, privacySettings } from './test-utils.js';
 
 let t: TestApp;
 beforeAll(async () => {
@@ -150,7 +151,7 @@ describe('agenda — review regressions', () => {
   });
 
   it('titles imported with privacy "full" are hidden once the clinic changes the privacy mode', async () => {
-    const w = await agendaWorld(t, { settings: { googleEventPrivacy: 'full' } });
+    const w = await agendaWorld(t, { settings: privacySettings('full') });
     const [conn] = await t.db.insert(agendaGoogleConnections).values({ tenantId: w.tenant.id, ownerUserId: w.doctor.id, googleEmail: 'samir@gmail.test' }).returning();
     const [link] = await t.db
       .insert(agendaCalendarLinks)
@@ -171,5 +172,48 @@ describe('agenda — review regressions', () => {
     await t.factory.enableModule(w.tenant.id, 'agenda', { googleEventPrivacy: 'name_and_type' });
     expect((await list())[0]!.title).toBeNull();
     expect(await conflictTitle()).toBe('Ocupado');
+  });
+  it('caseId must be a journey case of the same clinic and patient (SEC-11)', async () => {
+    const w = await agendaWorld(t, { modules: ['journey'] });
+    const other = await agendaWorld(t, { modules: ['journey'], name: 'Clínica Aurora' });
+    const caseOf = async (world: typeof w, patientId: string) =>
+      (await createCase(t, world.staff, { patientId, procedureName: 'Lipoaspiração', templateId: await createTemplate(t, world.admin), surgeonId: world.doctor.id, surgeryAt: null })).id;
+    const mine = await caseOf(w, w.patient.id);
+    const otherPatientCase = await caseOf(w, w.otherPatient.id);
+    const otherTenantCase = await caseOf(other, other.patient.id);
+    const h = await t.login(w.admin);
+    const surgery = (caseId: string) => ({
+      patientId: w.patient.id,
+      professionalId: w.doctor.id,
+      typeId: w.types.surgery.id,
+      startsAt: iso(at(10, '07:00')),
+      locationId: w.hospital.id,
+      caseId,
+    });
+
+    for (const caseId of [otherTenantCase, otherPatientCase, '00000000-0000-4000-8000-000000000000']) {
+      const res = await t.app.inject({ method: 'POST', url: `${BASE}/appointments`, headers: h, payload: surgery(caseId) });
+      expect(res.statusCode, res.body).toBe(400);
+      expect(res.json().error.code).toBe('AGENDA_INVALID_CASE');
+    }
+    expect(await t.db.select().from(agendaAppointments).where(eq(agendaAppointments.tenantId, w.tenant.id))).toHaveLength(0);
+
+    const ok = await t.app.inject({ method: 'POST', url: `${BASE}/appointments`, headers: h, payload: surgery(mine) });
+    expect(ok.statusCode, ok.body).toBe(201);
+    const appt = ok.json() as AgendaAppointmentDto;
+    expect(appt.caseId).toBe(mine);
+
+    // Update: another patient's case is refused; changing the patient drops the old case.
+    const bad = await t.app.inject({ method: 'PATCH', url: `${BASE}/appointments/${appt.id}`, headers: h, payload: { caseId: otherPatientCase } });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().error.code).toBe('AGENDA_INVALID_CASE');
+    const keepCaseNewPatient = await t.app.inject({ method: 'PATCH', url: `${BASE}/appointments/${appt.id}`, headers: h, payload: { patientId: w.otherPatient.id, caseId: mine } });
+    expect(keepCaseNewPatient.statusCode).toBe(400);
+    const moved = await t.app.inject({ method: 'PATCH', url: `${BASE}/appointments/${appt.id}`, headers: h, payload: { patientId: w.otherPatient.id } });
+    expect(moved.statusCode, moved.body).toBe(200);
+    expect((moved.json() as AgendaAppointmentDto).caseId).toBeNull();
+    const linked = await t.app.inject({ method: 'PATCH', url: `${BASE}/appointments/${appt.id}`, headers: h, payload: { caseId: otherPatientCase } });
+    expect(linked.statusCode, linked.body).toBe(200);
+    expect((linked.json() as AgendaAppointmentDto).caseId).toBe(otherPatientCase);
   });
 });

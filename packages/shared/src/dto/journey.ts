@@ -644,6 +644,7 @@ export const JourneyStatsDtoSchema = z.object({
     postOp: z.number().int(),
   }),
   surgeriesToday: z.number().int(),
+  /** Rolling window (now → now + 7 days); the agenda's `surgeriesNextWeek` is the next Monday–Sunday. */
   surgeriesNext7Days: z.number().int(),
 });
 export type JourneyStatsDto = z.infer<typeof JourneyStatsDtoSchema>;

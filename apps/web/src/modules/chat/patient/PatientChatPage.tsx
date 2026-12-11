@@ -6,7 +6,7 @@ import { useCurrentUser } from '@/core/auth';
 import { useT } from '@/core/i18n';
 import { cn } from '@/core/lib/cn';
 import { useModuleSettings } from '@/core/modules';
-import { useTenant, useTimezone } from '@/core/tenant';
+import { useBootstrap, useTimezone } from '@/core/tenant';
 import { ConfirmDialog, EmptyState, ErrorState, useToast } from '@/core/ui';
 import { errorMessage } from '@/core/api';
 import { chatKeys } from '../api';
@@ -29,7 +29,7 @@ import { useQueryClient } from '@tanstack/react-query';
 export default function PatientChatPage() {
   const t = useT();
   const tz = useTimezone();
-  const tenant = useTenant();
+  const brand = useBootstrap().theme.brand;
   const user = useCurrentUser();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -53,7 +53,7 @@ export default function PatientChatPage() {
   const typing = useTypingEmitter(null, 'patient', Boolean(conversation));
 
   // Header data: the resolved team from the API, falling back to the public settings (bootstrap).
-  const fallbackName = publicSettings.teamName?.trim() || t('chat.team.fallbackName', { clinic: tenant.name });
+  const fallbackName = publicSettings.teamName?.trim() || t('chat.team.fallbackName', { clinic: brand.name });
   const teamName = conversation?.team.name || fallbackName;
   const initials = conversation?.team.initials || publicSettings.teamInitials?.trim() || teamInitials(teamName);
   const hoursLabel = conversation?.team.hoursLabel ?? publicSettings.businessHoursLabel ?? '';
@@ -97,7 +97,7 @@ export default function PatientChatPage() {
         <div className="flex items-center gap-3 pb-4 pt-6">
           <Link
             to="/"
-            className="flex size-11 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-primary-fg/10"
+            className="flex size-11 shrink-0 items-center justify-center rounded-control transition-colors hover:bg-primary-fg/10"
             aria-label={t('chat.patient.back')}
           >
             <ChevronLeft className="size-6" strokeWidth={2} aria-hidden="true" />

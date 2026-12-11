@@ -42,7 +42,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
               ) : null}
             </div>
             <RadixDialog.Close
-              className="-mr-2 -mt-2 flex size-10 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted hover:text-text"
+              className="-mr-2 -mt-2 flex size-10 shrink-0 items-center justify-center rounded-control text-text-muted hover:bg-surface-muted hover:text-text"
               aria-label={t('ui.close')}
             >
               <X className="size-5" aria-hidden="true" />

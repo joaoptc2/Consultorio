@@ -161,6 +161,8 @@ export async function platformRoutes(app: ZodFastifyInstance): Promise<void> {
       if (Object.keys(patch).length > 0) {
         await core.db.update(tenants).set(patch).where(eq(tenants.id, current.id));
         core.tenants.invalidate();
+        // A suspended clinic stops answering at once, realtime included.
+        if (patch.status === 'suspended') core.realtime.disconnectTenant(current.id);
         await core.audit.log({
           ...platformActor(request, current.id),
           action: 'platform.tenant.update',
@@ -421,7 +423,7 @@ export async function platformRoutes(app: ZodFastifyInstance): Promise<void> {
         action: existing ? 'platform.clinic_admin.reinvite' : 'platform.clinic_admin.create',
         entity: 'user',
         entityId: user.id,
-        metadata: { emailed: invite.emailed },
+        metadata: { emailed: invite.emailed, recovery: invite.recovery },
       });
       return { user: toClinicAdmin(user), invite };
     },

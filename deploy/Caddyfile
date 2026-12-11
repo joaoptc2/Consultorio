@@ -28,7 +28,8 @@
 
 	# Upload limit = UPLOAD_MAX_MB + ~0.9 MiB for the multipart envelope, so the
 	# API (not the proxy) answers oversize uploads with a proper error message.
-	# UPLOAD_MAX_MB must be an integer (e.g. 15 -> "15.9MiB").
+	# UPLOAD_MAX_MB must be an integer (e.g. 15 -> "15.9MiB"; "15.5" would not parse
+	# and Caddy would not start). deploy.sh checks it (1-200) before recreating containers.
 	request_body {
 		max_size {$UPLOAD_MAX_MB:15}.9MiB
 	}

@@ -14,6 +14,7 @@
 import { AGENDA_CLINIC_EDITABLE_SETTINGS, type AgendaPublicSettings, type AgendaSettings, AgendaSettingsSchema } from '@jornada/shared';
 import { type ModuleContext, defineModule } from '../../core/modules/types.js';
 import { AGENDA_JOBS, type PullJobData, type PushJobData, type WatchJobData } from './google/sync.js';
+import { anonymizeAgendaPatient, exportAgendaPatientData } from './privacy.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerGoogleRoutes } from './routes/google.js';
 import { registerPatientRoutes } from './routes/patient.js';
@@ -107,6 +108,10 @@ export function createAgendaModule(opts: AgendaModuleOptions = {}) {
     },
     seedDemo: async (ctx, tenant) => {
       await seedAgendaDemo(runtimeFor(ctx), tenant);
+    },
+    exportPatientData: exportAgendaPatientData,
+    anonymizePatient: async (ctx, input) => {
+      await anonymizeAgendaPatient(runtimeFor(ctx), input);
     },
   });
 }

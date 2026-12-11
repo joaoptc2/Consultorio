@@ -125,7 +125,7 @@ export function PasswordInput(props: Omit<InputProps, 'type' | 'rightSlot'>) {
         <button
           type="button"
           onClick={() => setVisible((v) => !v)}
-          className="flex size-10 items-center justify-center rounded-full text-text-muted hover:text-text"
+          className="flex size-10 items-center justify-center rounded-control text-text-muted hover:text-text"
           aria-label={visible ? t('auth.password.hide') : t('auth.password.show')}
           aria-pressed={visible}
         >
@@ -214,7 +214,7 @@ export interface CheckboxProps extends Omit<ComponentProps<'input'>, 'type' | 's
 export function Checkbox({ id: idProp, label, description, error, size = 'md', className, ...props }: CheckboxProps) {
   const autoId = useId();
   const id = idProp ?? autoId;
-  const box = size === 'lg' ? 'size-6 rounded-[0.5rem]' : 'size-5 rounded-[0.4rem]';
+  const box = size === 'lg' ? 'size-6 rounded-[min(0.5rem,var(--jr-radius-input))]' : 'size-5 rounded-[min(0.4rem,var(--jr-radius-input))]';
   const control = (
     <span className="relative inline-flex shrink-0">
       <input

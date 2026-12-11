@@ -5,6 +5,7 @@ import { ApiError, api } from '../api/client';
 import { endpoints } from '../api/endpoints';
 import { coreQueryKeys } from '../api/queryClient';
 import { clearAppCaches } from '../pwa/caches';
+import { releaseDevicePush } from '../pwa/pushDevice';
 import { disconnectSocket } from '../realtime/socket';
 import { useTenantOrNull } from '../tenant/TenantProvider';
 import { LOGIN_PATH } from './roles';
@@ -29,8 +30,9 @@ export interface AuthContextValue {
   /** POST /api/auth/login → MeResponse (throws ApiError). Does not navigate. */
   login: (email: string, password: string) => Promise<MeResponse>;
   /**
-   * Ends the session (POST /api/auth/logout), disconnects the socket, clears SW runtime caches and
-   * does a full navigation to `/entrar` (wipes all in-memory data). The promise never settles in the browser.
+   * Ends the session: unsubscribes this device from push (server + browser), POST /api/auth/logout,
+   * disconnects the socket, clears SW runtime caches and does a full navigation to `/entrar` (wipes
+   * all in-memory data). The promise never settles in the browser.
    */
   logout: () => Promise<void>;
   /** Replaces the cached session (after invite accept / profile update, which return MeResponse). */
@@ -96,6 +98,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    // Before the session ends (the DELETE needs it): this device stops receiving the user's pushes.
+    await releaseDevicePush();
     try {
       await api.post(endpoints.auth.logout, undefined, { skipRefresh: true });
     } catch {

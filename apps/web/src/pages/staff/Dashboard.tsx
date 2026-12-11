@@ -23,7 +23,9 @@ function useNow(intervalMs = 60_000): Date {
  * `/painel` — staff dashboard (prototype 5): long date + greeting in the tenant timezone, patient
  * search (→ `/painel/pacientes?q=`), the `staff.dashboard.primaryAction` slot, KPI cards
  * (modules' `dashboardStats`, 4 columns on wide screens) and panels (`dashboardPanels`: main ≈ 2/3,
- * side ≈ 1/3). Without module contributions it shows a friendly empty state.
+ * side ≈ 1/3; side panels fill the width when no module contributes a main panel). On phones the
+ * search keeps a usable width (min 12rem) and the primary action wraps below it. Without module
+ * contributions it shows a friendly empty state.
  */
 export default function DashboardPage() {
   const t = useT();
@@ -55,7 +57,7 @@ export default function DashboardPage() {
         actions={
           <>
             {can('patients.read') ? (
-              <form onSubmit={onSearch} role="search" className="min-w-0 flex-1 sm:w-[18.5rem] sm:flex-none">
+              <form onSubmit={onSearch} role="search" className="min-w-[12rem] flex-1 sm:w-[18.5rem] sm:flex-none">
                 <Input
                   pill
                   leftIcon={Search}
@@ -96,7 +98,13 @@ export default function DashboardPage() {
             </div>
           ) : null}
           {sidePanels.length > 0 ? (
-            <div className={cn('grid min-w-0 gap-6', mainPanels.length === 0 ? 'lg:grid-cols-2' : 'content-start')}>
+            <div
+              className={cn(
+                'grid min-w-0 gap-6',
+                // Without main panels the side panels take the whole width (one panel = full row).
+                mainPanels.length === 0 ? 'grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))]' : 'content-start',
+              )}
+            >
               {sidePanels.map(({ id, Component }) => (
                 <Component key={id} />
               ))}

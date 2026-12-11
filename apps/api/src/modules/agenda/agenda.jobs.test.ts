@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import type { AgendaAppointmentDetail, AgendaRemindResponse, AgendaStatsDto, AgendaTodayResponse } from '@jornada/shared';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { auditLogs, notifications } from '../../core/db/schema.js';
 import { type TestApp, buildTestApp } from '../../test/helpers.js';
 import { createCase, createTemplate } from '../journey/test-utils.js';
@@ -166,9 +166,18 @@ describe('agenda — jobs', () => {
 });
 
 describe('agenda — dashboard numbers', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('stats: surgeries next week by professional, consultations today, awaiting confirmation', async () => {
-    const w = await agendaWorld(t);
+    // Freeze the clock at local noon: "today" consultations at 23:00/23:30 are still upcoming (counted
+    // as awaiting confirmation) whatever the real time of the run — the test failed between 23:00 and
+    // midnight in São Paulo. Only Date is faked (timers and I/O stay real).
     const today = localDateKey(new Date(), 'America/Sao_Paulo');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(zonedTimeToUtc(today, '12:00', 'America/Sao_Paulo'));
+    const w = await agendaWorld(t);
     const nextMonday = addDays(mondayOf(today), 7);
     const day = (offset: number, time: string) => iso(zonedTimeToUtc(addDays(nextMonday, offset), time, 'America/Sao_Paulo'));
     const surgery = (professionalId: string, startsAt: string, patientId = w.patient.id) =>

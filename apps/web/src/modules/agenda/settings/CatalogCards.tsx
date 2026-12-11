@@ -24,14 +24,14 @@ import { formatDuration } from '../lib/time';
 
 function KindSwatch({ kind }: { kind: AgendaAppointmentKind }) {
   const family = kindFamily(kind);
-  return <span className={cn('size-3 shrink-0 rounded-[0.1875rem]', family === 'neutral' ? 'border border-border bg-surface-muted' : KIND_SWATCH_CLASSES[family])} aria-hidden="true" />;
+  return <span className={cn('size-3 shrink-0 rounded-[min(0.1875rem,var(--jr-radius-input))]', family === 'neutral' ? 'border border-border bg-surface-muted' : KIND_SWATCH_CLASSES[family])} aria-hidden="true" />;
 }
 
 function CardTitle({ id, title, description, action }: { id: string; title: string; description: string; action?: ReactNode }) {
   return (
     <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
-        <h2 id={id} className="font-sans text-[1.0625rem] font-bold text-text">
+        <h2 id={id} className="font-heading text-[1.0625rem] font-bold text-text">
           {title}
         </h2>
         <p className="mt-0.5 text-sm text-text-muted">{description}</p>

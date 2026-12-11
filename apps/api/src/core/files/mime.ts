@@ -39,6 +39,29 @@ export function extensionForMime(mime: string): string {
   return EXTENSIONS[mime] ?? '';
 }
 
+/** Other spellings accepted as matching the sniffed type (kept as the user wrote them). */
+const ALIASES: Record<string, readonly string[]> = {
+  'image/jpeg': ['.jpg', '.jpeg', '.jpe'],
+  'image/heif': ['.heif', '.heic'],
+  'image/heic': ['.heic', '.heif'],
+};
+
+/**
+ * File name whose extension matches the sniffed MIME (SEC-10): `poly.html` stored as PNG becomes
+ * `poly.png`, a name without extension gets one. Used when storing `original_name` and again when
+ * building `Content-Disposition`, so a downloaded file never opens as something else (HTML, script…).
+ */
+export function fileNameForMime(name: string, mime: string, fallbackBase = 'arquivo'): string {
+  const ext = extensionForMime(mime);
+  const clean = sanitizeFileName(name, `${fallbackBase}${ext}`);
+  if (!ext) return clean;
+  const allowed = ALIASES[mime] ?? [ext];
+  const match = /\.[A-Za-z0-9]{1,10}$/.exec(clean);
+  if (match && allowed.includes(match[0].toLowerCase())) return clean;
+  const base = (match ? clean.slice(0, match.index) : clean).replace(/[.\s]+$/, '') || fallbackBase;
+  return `${base.slice(0, 180 - ext.length)}${ext}`;
+}
+
 /** Strips path components and control characters from a client-provided file name. */
 export function sanitizeFileName(name: string, fallback = 'arquivo'): string {
   const base = name.split(/[\\/]/).pop() ?? '';

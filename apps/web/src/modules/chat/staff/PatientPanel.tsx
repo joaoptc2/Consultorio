@@ -103,7 +103,7 @@ export function PatientPanel({ conversation, className }: { conversation: ChatCo
               type="button"
               onClick={() => void clearAssignee()}
               disabled={assign.isPending}
-              className="-my-1 -mr-1 flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-info/10 disabled:opacity-50"
+              className="-my-1 -mr-1 flex size-8 shrink-0 items-center justify-center rounded-control hover:bg-info/10 disabled:opacity-50"
               aria-label={t('chat.panel.clearAssignee', { name: conversation.assignedTo.name })}
             >
               <X className="size-4" aria-hidden="true" />

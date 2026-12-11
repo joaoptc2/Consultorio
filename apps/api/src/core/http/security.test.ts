@@ -160,7 +160,8 @@ describe('tenancy options', () => {
     try {
       const tenant = await t.factory.tenant({ slug: 'padrao', domains: ['app.clinica-padrao.test'] });
       const staff = await t.factory.staff(tenant);
-      const patient = await t.factory.patient(tenant, { email: 'paciente@padrao.test' });
+      // Never activated (an active account gets a recovery link instead — SEC-4).
+      const patient = await t.factory.patient(tenant, { email: 'paciente@padrao.test', password: null, status: 'invited' });
       // "evil.test" matches no domain and falls back to the default clinic (DEFAULT_TENANT_SLUG).
       const headers = { ...(await t.login(staff)), host: 'evil.test' };
       const invite = await t.app.inject({ method: 'POST', url: `/api/patients/${patient.id}/invite`, headers });

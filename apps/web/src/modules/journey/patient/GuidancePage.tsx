@@ -107,7 +107,7 @@ function PhaseTasks({ data }: { data: JourneyMeTasksResponse }) {
     <>
       <Card padding="none" className="mt-5 px-5 py-4">
         <div className="mb-3 flex items-baseline justify-between gap-3">
-          <h2 className="font-sans text-[0.9375rem] font-bold leading-tight">{progressTitle}</h2>
+          <h2 className="font-heading text-[0.9375rem] font-bold leading-tight">{progressTitle}</h2>
           <span className="text-[0.9375rem] font-semibold text-text-muted">
             {t('journey.guidance.progress.count', { done: data.progress.done, total: data.progress.total })}
           </span>
@@ -145,7 +145,7 @@ function PhaseTasks({ data }: { data: JourneyMeTasksResponse }) {
           to={PATIENT_EXAMS_PATH}
           className="mt-3 flex min-h-11 items-center gap-3.5 rounded-card border border-border bg-surface p-4 pr-5 transition-colors hover:bg-surface-muted"
         >
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-[0.75rem] bg-accent-soft text-accent">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-[min(0.75rem,var(--jr-radius-input))] bg-accent-soft text-accent">
             <FileUp className="size-5" strokeWidth={1.75} aria-hidden="true" />
           </span>
           <span className="min-w-0 flex-1">
@@ -169,7 +169,7 @@ function CheckMark({ checked }: { checked: boolean }) {
   return (
     <span
       className={cn(
-        'mt-px flex size-6 shrink-0 items-center justify-center rounded-[0.5rem] border-2 transition-colors duration-150',
+        'mt-px flex size-6 shrink-0 items-center justify-center rounded-[min(0.5rem,var(--jr-radius-input))] border-2 transition-colors duration-150',
         checked ? 'border-primary bg-primary text-primary-fg' : 'border-text-muted/45 bg-surface',
       )}
       aria-hidden="true"
@@ -255,7 +255,7 @@ function TaskCard({ task, readOnly, onOpenReading, onOpenUpload }: { task: Journ
 function TasksSkeleton() {
   return (
     <div className="mt-5 flex flex-col gap-3" aria-busy="true">
-      <Skeleton className="h-[4.25rem] rounded-card!" />
+      <Skeleton className="h-[4.25rem] rounded-card" />
       {[0, 1, 2, 3].map((i) => (
         <Skeleton key={i} className="h-[5.25rem] rounded-card" />
       ))}

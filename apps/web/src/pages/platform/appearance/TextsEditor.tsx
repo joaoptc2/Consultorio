@@ -141,7 +141,7 @@ export function TextsEditor({ draft, errors, onChange }: SectionProps) {
       )}
       {items.length > limit ? (
         <Button variant="secondary" className="self-center" onClick={() => setLimit((l) => l + PAGE * 2)}>
-          {t('platform.theme.texts.showMore', { count: items.length - limit })}
+          {t.plural('platform.theme.texts.showMore', items.length - limit)}
         </Button>
       ) : null}
     </EditorSection>

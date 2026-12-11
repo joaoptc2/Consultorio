@@ -1,66 +1,13 @@
 import type { MeResponse } from '@jornada/shared';
-import { Bell, BellRing, ChevronRight, Download, KeyRound, LogOut, Smartphone } from 'lucide-react';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { Download, KeyRound, LogOut, ShieldCheck, Smartphone } from 'lucide-react';
+import { type FormEvent, useState } from 'react';
+import { useNavigate } from 'react-router';
 import { api, endpoints, errorMessage, isApiError } from '@/core/api';
 import { useAuth, useCurrentUser } from '@/core/auth';
-import { type Translate, useT } from '@/core/i18n';
+import { useT } from '@/core/i18n';
 import { formatPhone } from '@/core/lib/format';
-import { type PushApi, useInstallFlow, usePush } from '@/core/pwa';
-import { Avatar, Button, Card, Input, Notice, PageHeader, PasswordInput, SectionLabel, Sheet, useToast } from '@/core/ui';
-
-function Row({
-  icon: Icon,
-  title,
-  description,
-  action,
-  onClick,
-}: {
-  icon: typeof Bell;
-  title: ReactNode;
-  description?: ReactNode;
-  action?: ReactNode;
-  onClick?: () => void;
-}) {
-  const content = (
-    <>
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-muted text-text">
-        <Icon className="size-5" strokeWidth={1.75} aria-hidden="true" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[0.9375rem] font-semibold leading-snug">{title}</span>
-        {description ? <span className="mt-0.5 block text-[0.8125rem] leading-snug text-text-muted">{description}</span> : null}
-      </span>
-      {action ?? (onClick ? <ChevronRight className="size-5 shrink-0 text-text-muted" aria-hidden="true" /> : null)}
-    </>
-  );
-  if (onClick) {
-    return (
-      <button type="button" onClick={onClick} className="flex w-full items-center gap-3.5 px-5 py-4 text-left transition-colors hover:bg-surface-muted/60">
-        {content}
-      </button>
-    );
-  }
-  return <div className="flex items-center gap-3.5 px-5 py-4">{content}</div>;
-}
-
-function pushDescription(t: Translate, push: PushApi): string {
-  if (push.subscribed) return t('push.enabledDescription');
-  switch (push.state) {
-    case 'unsupported':
-      return t('push.unsupported');
-    case 'ios-needs-install':
-    case 'ios-too-old':
-      return t('push.iosInstall');
-    case 'unavailable':
-      return t('push.unavailable');
-    case 'not-configured':
-      return t('push.notConfigured');
-    case 'denied':
-      return t('push.denied');
-    default:
-      return t('push.description');
-  }
-}
+import { PushRow, useInstallFlow } from '@/core/pwa';
+import { Avatar, Button, Card, Input, Notice, PageHeader, PasswordInput, SectionLabel, SettingsRow, Sheet, useToast } from '@/core/ui';
 
 function ProfileForm() {
   const t = useT();
@@ -187,59 +134,15 @@ function ChangePasswordSheet({ open, onOpenChange }: { open: boolean; onOpenChan
   );
 }
 
-function PushRow() {
-  const t = useT();
-  const toast = useToast();
-  const push = usePush();
-  const onEnable = async () => {
-    try {
-      await push.subscribe();
-    } catch (error) {
-      toast.error(t('push.error'), isApiError(error) ? error.message : undefined);
-    }
-  };
-  const action = push.subscribed ? (
-    <Button
-      variant="ghost"
-      size="sm"
-      loading={push.busy}
-      onClick={async () => {
-        await push.unsubscribe();
-        toast.toast({ title: t('push.deactivated') });
-      }}
-    >
-      {t('push.disable')}
-    </Button>
-  ) : push.canSubscribe ? (
-    <Button
-      size="sm"
-      loading={push.busy}
-      onClick={async () => {
-        await onEnable();
-      }}
-    >
-      {t('push.enable')}
-    </Button>
-  ) : null;
-  return (
-    <Row
-      icon={push.subscribed ? BellRing : Bell}
-      title={push.subscribed ? t('push.enabled') : t('account.notifications')}
-      description={pushDescription(t, push)}
-      action={action}
-    />
-  );
-}
-
 function InstallRow() {
   const t = useT();
   const { install, start, sheet } = useInstallFlow();
   if (install.isInstalled) {
-    return <Row icon={Smartphone} title={t('account.installed')} />;
+    return <SettingsRow icon={Smartphone} title={t('account.installed')} />;
   }
   return (
     <>
-      <Row icon={Download} title={t('account.install')} description={t('account.installDescription')} onClick={() => void start()} />
+      <SettingsRow icon={Download} title={t('account.install')} description={t('account.installDescription')} onClick={() => void start()} />
       {sheet}
     </>
   );
@@ -250,6 +153,7 @@ export default function AccountPage() {
   const t = useT();
   const user = useCurrentUser();
   const { logout } = useAuth();
+  const navigate = useNavigate();
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -289,9 +193,25 @@ export default function AccountPage() {
           <span id="conta-seguranca">{t('account.security')}</span>
         </SectionLabel>
         <Card padding="none" className="overflow-hidden">
-          <Row icon={KeyRound} title={t('account.changePassword')} onClick={() => setPasswordOpen(true)} />
+          <SettingsRow icon={KeyRound} title={t('account.changePassword')} onClick={() => setPasswordOpen(true)} />
         </Card>
       </section>
+
+      {user.role === 'patient' ? (
+        <section aria-labelledby="conta-privacidade" className="flex flex-col gap-3">
+          <SectionLabel as="h2">
+            <span id="conta-privacidade">{t('account.privacy')}</span>
+          </SectionLabel>
+          <Card padding="none" className="overflow-hidden">
+            <SettingsRow
+              icon={ShieldCheck}
+              title={t('account.privacy.open')}
+              description={t('account.privacy.openDescription')}
+              onClick={() => navigate('/conta/privacidade')}
+            />
+          </Card>
+        </section>
+      ) : null}
 
       <Button
         variant="secondary"

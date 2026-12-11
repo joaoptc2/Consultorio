@@ -162,13 +162,15 @@ export async function notificationRoutes(app: ZodFastifyInstance): Promise<void>
         throw new AppError(400, 'INVALID_PUSH_ENDPOINT', 'Este navegador não é compatível com as notificações do app.');
       }
       const userAgent = request.headers['user-agent']?.slice(0, 300) ?? null;
-      // The endpoint identifies the browser: re-assign it when another account logs in on it.
+      // The endpoint identifies the browser: re-assign it when another account logs in on it. It is
+      // bound to the current session, so logging out (or any session revocation) removes it.
+      const sessionId = user.sessionId;
       await core.db
         .insert(pushSubscriptions)
-        .values({ tenantId: user.tenantId, userId: user.id, endpoint, p256dh: keys.p256dh, auth: keys.auth, userAgent })
+        .values({ tenantId: user.tenantId, userId: user.id, sessionId, endpoint, p256dh: keys.p256dh, auth: keys.auth, userAgent })
         .onConflictDoUpdate({
           target: pushSubscriptions.endpoint,
-          set: { tenantId: user.tenantId, userId: user.id, p256dh: keys.p256dh, auth: keys.auth, userAgent },
+          set: { tenantId: user.tenantId, userId: user.id, sessionId, p256dh: keys.p256dh, auth: keys.auth, userAgent },
         });
       return reply.code(201).send({ ok: true as const });
     },

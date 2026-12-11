@@ -28,7 +28,7 @@ import {
   JourneyUpdateCaseBodySchema,
 } from '@jornada/shared';
 import type { FastifyRequest } from 'fastify';
-import { auditActor } from '../../../core/audit/index.js';
+import { auditActor, auditPatientRead, searchAuditMetadata } from '../../../core/audit/index.js';
 import { requirePermission } from '../../../core/http/guards.js';
 import type { ZodFastifyInstance } from '../../../core/modules/types.js';
 import type { JourneyCaseContent } from '../content.js';
@@ -80,7 +80,18 @@ export async function registerStaffRoutes(app: ZodFastifyInstance, domain: Journ
   app.get(
     '/cases',
     { onRequest: read, schema: { querystring: JourneyCaseListQuerySchema, response: { 200: JourneyCaseListResponseSchema } } },
-    async (request) => domain.listCases(request.user.tenantId, request.query),
+    async (request) => {
+      const result = await domain.listCases(request.user.tenantId, request.query);
+      // A search by name is a targeted lookup of health data: audited (the dashboard list is not).
+      if (request.query.q?.trim()) {
+        await auditPatientRead(domain.ctx.audit, request, {
+          action: 'journey.case.search',
+          entity: 'journey_case',
+          metadata: searchAuditMetadata(request.query.q, [...new Set(result.items.map((c) => c.patient.id))]),
+        });
+      }
+      return result;
+    },
   );
 
   app.get(
@@ -89,14 +100,16 @@ export async function registerStaffRoutes(app: ZodFastifyInstance, domain: Journ
     async (request) => {
       const tenantId = request.user.tenantId;
       await domain.requirePatient(tenantId, request.params.patientId);
-      return domain.patientCases(tenantId, request.params.patientId);
+      const result = await domain.patientCases(tenantId, request.params.patientId);
+      await auditPatientRead(domain.ctx.audit, request, { action: 'journey.patient_cases.view', patientId: request.params.patientId });
+      return result;
     },
   );
 
   /**
    * Summary of the patient's active case for the web slot `patient.summary` (chat, agenda, patient
    * record). Same data as the `journey` service + phase key/postOpDay; `{ summary: null }` without
-   * an active case. Not audited: it shows what the case list already shows.
+   * an active case. Audited (`journey.patient_summary.view`): it is health data of one patient.
    */
   app.get(
     '/patients/:patientId/summary',
@@ -105,6 +118,7 @@ export async function registerStaffRoutes(app: ZodFastifyInstance, domain: Journ
       const tenantId = request.user.tenantId;
       const { patientId } = request.params;
       const cases = await domain.patientCases(tenantId, patientId);
+      await auditPatientRead(domain.ctx.audit, request, { action: 'journey.patient_summary.view', patientId });
       const current = cases.currentCaseId ? cases.items.find((c) => c.id === cases.currentCaseId) : undefined;
       const summary = current ? (await domain.summaries(tenantId, [patientId])).get(patientId) : undefined;
       if (!current || !summary || summary.caseId !== current.id) return { summary: null };

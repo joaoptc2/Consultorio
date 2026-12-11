@@ -83,6 +83,7 @@ created=()
 
 # --- Database ---------------------------------------------------------------
 log "Exportando o banco de dados (pg_dump)..."
+# shellcheck disable=SC2016  # expanded by the shell inside the db container
 compose exec -T db sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-privileges' \
   | gzip -6 > "$TMP_DB"
 gzip -t "$TMP_DB" || die "Arquivo do banco corrompido."

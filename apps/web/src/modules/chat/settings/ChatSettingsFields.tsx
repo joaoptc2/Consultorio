@@ -142,7 +142,7 @@ export function ChatSettingsFields({ value, onChange, errors = {}, clinicName, d
             {value.outOfHoursAutoReply?.trim() ? (
               <div className="rounded-input bg-bg p-4">
                 <p className="mb-1.5 px-1 text-[0.8125rem] font-semibold text-text-muted">{resolvedName}</p>
-                <p className="max-w-[85%] whitespace-pre-wrap rounded-[1.125rem] rounded-bl-[0.25rem] border border-border bg-surface px-[0.9375rem] py-3 text-[0.9375rem] leading-5">
+                <p className="max-w-[85%] whitespace-pre-wrap rounded-[min(1.125rem,var(--jr-radius-card))] rounded-bl-[min(0.25rem,var(--jr-radius-card))] border border-border bg-surface px-[0.9375rem] py-3 text-[0.9375rem] leading-5">
                   {renderAutoReply(value.outOfHoursAutoReply, { hours: resolvedHours, team: resolvedName })}
                 </p>
               </div>

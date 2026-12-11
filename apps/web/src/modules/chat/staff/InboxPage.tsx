@@ -52,7 +52,7 @@ function cachedSummary(queryClient: ReturnType<typeof useQueryClient>, id: strin
 }
 
 const headerIconButton =
-  'relative -my-1 flex size-10 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-surface-muted hover:text-text ' +
+  'relative -my-1 flex size-10 shrink-0 items-center justify-center rounded-control text-text-muted transition-colors hover:bg-surface-muted hover:text-text ' +
   'data-[state=open]:bg-surface-muted data-[state=open]:text-text';
 
 /**
@@ -87,7 +87,7 @@ function FilterMenu({ value, onChange }: { value: InboxFilter; onChange: (f: Inb
                 <RadixMenu.RadioItem
                   key={filter}
                   value={filter}
-                  className="flex min-h-10 cursor-pointer select-none items-center gap-2.5 rounded-[0.6rem] px-3 text-sm font-medium text-text outline-none data-[highlighted]:bg-surface-muted"
+                  className="flex min-h-10 cursor-pointer select-none items-center gap-2.5 rounded-[min(0.6rem,var(--jr-radius-input))] px-3 text-sm font-medium text-text outline-none data-[highlighted]:bg-surface-muted"
                 >
                   <span className="flex size-4 shrink-0 items-center justify-center">
                     <RadixMenu.ItemIndicator>
@@ -127,7 +127,7 @@ function ThreadSkeleton() {
           <Skeleton className="h-5 w-40" />
           <Skeleton className="h-4 w-56" />
         </div>
-        <Skeleton className="h-5 w-14 rounded-full!" />
+        <Skeleton className="h-5 w-14 rounded-full" />
       </div>
       <div className="flex-1 bg-bg/50" />
     </div>
@@ -149,7 +149,7 @@ function PatientConversationRedirect({ patientId }: { patientId: string }) {
           onRetry={() => void query.refetch()}
         />
         <div className="flex justify-center pb-8">
-          <Link to={STAFF_INBOX_PATH} className="inline-flex min-h-11 items-center gap-1 rounded-full px-4 text-sm font-semibold text-text hover:bg-surface-muted">
+          <Link to={STAFF_INBOX_PATH} className="inline-flex min-h-11 items-center gap-1 rounded-control px-4 text-sm font-semibold text-text hover:bg-surface-muted">
             <ChevronLeft className="size-4" aria-hidden="true" />
             {t('chat.inbox.backToInbox')}
           </Link>
@@ -259,7 +259,7 @@ function Inbox({ selectedId }: { selectedId?: string }) {
         />
         <Link
           to={`${STAFF_INBOX_PATH}${search}`}
-          className="mb-8 inline-flex min-h-11 items-center gap-1 rounded-full px-4 text-sm font-semibold text-text hover:bg-surface-muted"
+          className="mb-8 inline-flex min-h-11 items-center gap-1 rounded-control px-4 text-sm font-semibold text-text hover:bg-surface-muted"
         >
           <ChevronLeft className="size-4" aria-hidden="true" />
           {t('chat.inbox.backToInbox')}
@@ -316,7 +316,7 @@ function Inbox({ selectedId }: { selectedId?: string }) {
               <button
                 type="button"
                 onClick={() => setFilter('all')}
-                className="inline-flex h-7 items-center gap-1 rounded-full bg-primary pl-3 pr-2 text-[0.75rem] font-semibold text-primary-fg transition-opacity hover:opacity-90"
+                className="inline-flex h-7 items-center gap-1 rounded-control bg-primary pl-3 pr-2 text-[0.75rem] font-semibold text-primary-fg transition-opacity hover:opacity-90"
                 aria-label={t('chat.inbox.removeFilter', { filter: t(`chat.inbox.filter.${filter}`) })}
               >
                 {t(`chat.inbox.filter.${filter}`)}

@@ -16,6 +16,7 @@
 import { count, eq } from 'drizzle-orm';
 import type { AgendaAppointmentKind, AgendaAppointmentStatus, AgendaLocationKind, AgendaSettings } from '@jornada/shared';
 import { users } from '../../core/db/schema.js';
+import { demoMarianaAnesthesiaOffset } from '../../core/demo/dates.js';
 import type { JourneyPatientSummary } from '../../core/services/contracts.js';
 import { tenantInfo } from './repo.js';
 import type { AgendaRuntime } from './runtime.js';
@@ -40,7 +41,8 @@ interface LocationSpec {
 }
 
 /** Day of an appointment: `{ fromToday }` or `{ nextWeek: 0 (Mon) … 5 (Sat) }`, `{ caseSurgery }` = journey date. */
-type DaySpec = { fromToday: number } | { nextWeek: number } | { caseSurgeryPlus: number; fallbackFromToday: number };
+/** `demo`: a day shared with the other module seeds (core/demo/dates.ts), so every screen agrees. */
+type DaySpec = { fromToday: number } | { nextWeek: number } | { caseSurgeryPlus: number; fallbackFromToday: number } | { demo: 'marianaAnesthesia' };
 
 interface AppointmentSpec {
   patient: string | null;
@@ -99,7 +101,7 @@ const FADEL: TenantSpec = {
     { patient: 'beatriz', professional: 'samuel', type: 'returnPost', day: { fromToday: 0 }, time: '15:30', location: 'clinic', status: 'confirmed' },
     { patient: 'juliana', professional: 'helena', type: 'anesthesia', day: { fromToday: 0 }, time: '17:00', location: 'clinic', status: 'confirmed' },
     // Mariana's agenda (patient screen).
-    { patient: 'mariana', professional: 'helena', type: 'anesthesia', day: { caseSurgeryPlus: -5, fallbackFromToday: 3 }, time: '10:00', location: 'clinic', status: 'pending_confirmation', shift: -1 },
+    { patient: 'mariana', professional: 'helena', type: 'anesthesia', day: { demo: 'marianaAnesthesia' }, time: '10:00', location: 'clinic', status: 'pending_confirmation', shift: -1 },
     { patient: 'mariana', professional: 'samir', type: 'return7', day: { caseSurgeryPlus: 7, fallbackFromToday: 15 }, time: '14:30', location: 'clinic', status: 'confirmed' },
     { patient: 'mariana', professional: 'samir', type: 'return30', day: { caseSurgeryPlus: 28, fallbackFromToday: 36 }, time: '15:00', location: 'clinic', status: 'confirmed' },
     { patient: 'mariana', professional: 'samir', type: 'first', day: { fromToday: -25 }, time: '10:00', location: 'clinic', status: 'completed' },
@@ -236,13 +238,15 @@ export async function seedAgendaDemo(rt: AgendaRuntime, tenant: { id: string; sl
       startsAt = caseSurgery!; // same instant as the journey case
     } else {
       let day: string;
-      if ('fromToday' in a.day) day = addDays(today, a.day.fromToday);
+      if ('demo' in a.day) day = addDays(today, demoMarianaAnesthesiaOffset(new Date(), timezone));
+      else if ('fromToday' in a.day) day = addDays(today, a.day.fromToday);
       else if ('nextWeek' in a.day) day = addDays(nextMonday, a.day.nextWeek);
       else day = caseSurgery ? addDays(localDateKey(caseSurgery, timezone), a.day.caseSurgeryPlus) : addDays(today, a.day.fallbackFromToday);
       day = toWorkday(day, a.shift ?? 1);
       startsAt = zonedTimeToUtc(day, a.time, timezone);
-      // Avoid overlaps with what is already placed for the professional (next working days).
-      for (let i = 0; i < 6; i++) {
+      // Avoid overlaps with what is already placed for the professional (next working days); shared
+      // demo days stay put (the other modules show the same date).
+      for (let i = 0; i < 6 && !('demo' in a.day); i++) {
         const conflicts = await rt.appointments.findConflicts(tenantId, professional.id, startsAt, new Date(startsAt.getTime() + duration * MINUTE));
         if (conflicts.length === 0) break;
         day = toWorkday(addDays(day, a.shift ?? 1), a.shift ?? 1);

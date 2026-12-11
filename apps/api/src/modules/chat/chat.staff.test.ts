@@ -352,6 +352,9 @@ describe('chat — journey subtitle (fake journey service)', () => {
           if (behaviour === 'throw') throw new Error('journey down');
           return new Map(patientIds.slice(0, 1).map((id) => [id, summary(id)]));
         },
+        async caseBelongsToPatient() {
+          return false;
+        },
       };
       ctx.services.provide('journey', service);
     },

@@ -26,7 +26,14 @@ export const REDACT_PATHS = [
   '*.access_token',
 ];
 
-/** Masks opaque tokens that travel in URL paths (invites, password reset) before logging. */
+/**
+ * Query parameters masked in logged URLs: opaque secrets (tokens, OAuth code/state) and personal
+ * data typed in searches (patient names, e-mail, CPF, phone — LGPD data minimization).
+ */
+const REDACTED_QUERY_PARAMS = ['token', 'code', 'state', 'q', 'search', 'query', 'email', 'cpf', 'phone', 'name'];
+const REDACTED_QUERY_RE = new RegExp(`([?&](?:${REDACTED_QUERY_PARAMS.join('|')})=)[^&#]+`, 'gi');
+
+/** Masks opaque tokens (invite/reset paths, OAuth params) and personal data in query strings before logging. */
 export function redactUrl(url: string | undefined): string | undefined {
   if (!url) return url;
   // Decode the path first (as the router does) so `/%63onvite/<token>` is masked too.
@@ -34,7 +41,7 @@ export function redactUrl(url: string | undefined): string | undefined {
   const normalized = pathOf(url) + (q === -1 ? '' : url.slice(q));
   return normalized
     .replace(/(\/(?:invite|convite|reset-password|redefinir-senha)\/)[^/?#]+/g, '$1[REDACTED]')
-    .replace(/([?&](?:token|code|state)=)[^&#]+/g, '$1[REDACTED]');
+    .replace(REDACTED_QUERY_RE, '$1[REDACTED]');
 }
 
 export function buildLoggerOptions(env: Env, override?: boolean | object): FastifyServerOptions['logger'] {

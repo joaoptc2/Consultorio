@@ -22,7 +22,7 @@ export const AGENDA_SETTINGS_DEFAULTS: AgendaSettingsDraft = {
   dayEnd: '19:00',
   slotMinutes: 30,
   reminderHoursBefore: [24],
-  googleEventPrivacy: 'name_and_type',
+  googleEventPrivacy: 'type_only',
   patientCanReschedule: true,
 };
 

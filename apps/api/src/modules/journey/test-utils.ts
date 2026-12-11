@@ -5,6 +5,7 @@ import type { FileDto, JourneyCaseDetailDto, JourneyTemplateBody } from '@jornad
 import type { TestApp, TestTenant, TestUser } from '../../test/helpers.js';
 import { FAKE_PDF, multipart } from '../../test/multipart.js';
 import { localDateAt } from './time.js';
+import { initialTheme } from '../../core/platform/tenants.js';
 
 export const BASE = '/api/m/journey';
 export const TZ = 'America/Sao_Paulo';
@@ -24,8 +25,10 @@ export async function journeyWorld(
   t: TestApp,
   opts: { settings?: Record<string, unknown>; timezone?: string; name?: string } = {},
 ): Promise<JourneyWorld> {
+  const name = opts.name ?? 'Fadel Clinic';
   const tenant = await t.factory.tenant({
-    name: opts.name ?? 'Fadel Clinic',
+    name,
+    theme: initialTheme(name),
     timezone: opts.timezone ?? TZ,
     modules: { journey: { enabled: true, settings: opts.settings ?? {} } },
   });

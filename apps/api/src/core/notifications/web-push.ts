@@ -1,9 +1,9 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import { sendNotification } from 'web-push';
 import type { PushMessage } from '@jornada/shared';
 import type { Db } from '../db/client.js';
-import { pushSubscriptions } from '../db/schema.js';
+import { pushSubscriptions, sessions } from '../db/schema.js';
 import type { PushSender } from './push.js';
 
 /** Subscription as stored (`push_subscriptions`). */
@@ -79,10 +79,21 @@ export class WebPushSender implements PushSender {
 
   async sendToUsers(tenantId: string, userIds: string[], message: PushMessage): Promise<void> {
     if (userIds.length === 0) return;
+    // Only subscriptions registered by a session that is still active (defence in depth: a
+    // logged-out or expired device never receives health notifications; legacy rows without a
+    // session are skipped until the app re-registers them).
     const subs = await this.db
       .select({ id: pushSubscriptions.id, endpoint: pushSubscriptions.endpoint, p256dh: pushSubscriptions.p256dh, auth: pushSubscriptions.auth })
       .from(pushSubscriptions)
-      .where(and(eq(pushSubscriptions.tenantId, tenantId), inArray(pushSubscriptions.userId, [...new Set(userIds)])));
+      .innerJoin(sessions, eq(sessions.id, pushSubscriptions.sessionId))
+      .where(
+        and(
+          eq(pushSubscriptions.tenantId, tenantId),
+          inArray(pushSubscriptions.userId, [...new Set(userIds)]),
+          isNull(sessions.revokedAt),
+          gt(sessions.expiresAt, new Date()),
+        ),
+      );
     if (subs.length === 0) return;
     await this.deliver(subs, message);
   }

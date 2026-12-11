@@ -41,8 +41,8 @@ export function PatientChatTab({ patientId }: { patientId: string }) {
             <Skeleton className="h-5 w-48" />
           </div>
           <div className="flex flex-1 flex-col gap-4 bg-bg/50 p-5">
-            <Skeleton className="h-14 w-2/3 rounded-[1rem]!" />
-            <Skeleton className="ml-auto h-11 w-1/2 rounded-[1rem]!" />
+            <Skeleton className="h-14 w-2/3 rounded-[min(1rem,var(--jr-radius-card))]" />
+            <Skeleton className="ml-auto h-11 w-1/2 rounded-[min(1rem,var(--jr-radius-card))]" />
           </div>
         </div>
       )}

@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { CHAT_PREVIEW_MAX_LENGTH, type ChatSenderType } from '@jornada/shared';
 import { tenants, users } from '../../core/db/schema.js';
+import { demoMarianaAnesthesiaOffset } from '../../core/demo/dates.js';
 import type { ModuleContext } from '../../core/modules/types.js';
 import { zonedParts, zonedTimeToUtc } from './hours.js';
 import { previewOf } from './labels.js';
@@ -29,6 +30,8 @@ interface ScriptConversation {
   staffReadUntil: number;
   /** Index of the last message the patient read (-1 = none). */
   patientReadUntil: number;
+  /** Bell notification for the patient's unread team messages (as the live app would have sent). */
+  notifyPatient?: boolean;
 }
 
 export const DEMO_QUICK_REPLIES: { title: string; body: string }[] = [
@@ -75,10 +78,12 @@ function demoScript(opts: { examDate: string; julianaSurgeryWeekday: string }): 
           from: 'doctor',
           body: 'Mariana, lembre de suspender o anti-inflamatório a partir de hoje. Qualquer dúvida, estou à disposição.',
         },
-        { day: 0, time: '11:40', from: 'patient', body: 'Pode deixar, doutor. Obrigada!' },
       ],
-      staffReadUntil: 4,
-      patientReadUntil: 3,
+      // Prototype screens 1 and 3: the doctor's message is still unread (badge "1" + bell dot). Screen 7
+      // (team inbox) showed a later reply of hers; the patient screens win (E2E-11).
+      staffReadUntil: 3,
+      patientReadUntil: 2,
+      notifyPatient: true,
     },
     {
       patient: 'carla',
@@ -178,7 +183,8 @@ export async function seedChatDemo(ctx: ModuleContext, tenant: { id: string; slu
   const surgeryLocal = zonedParts(julianaSurgery, tz);
   const weekdayIndex = new Date(Date.UTC(surgeryLocal.year, surgeryLocal.month - 1, surgeryLocal.day)).getUTCDay();
   const weekday = WEEKDAY_PT[weekdayIndex]!;
-  const examDay = zonedParts(at(3, '10:00'), tz);
+  // Same day as the journey stage and the agenda appointment (core/demo/dates.ts).
+  const examDay = zonedParts(at(demoMarianaAnesthesiaOffset(now, tz), '10:00'), tz);
 
   const script = demoScript({
     examDate: `${pad(examDay.day)}/${pad(examDay.month)}`,
@@ -217,6 +223,26 @@ export async function seedChatDemo(ctx: ModuleContext, tenant: { id: string; slu
         createdAt: new Date(times[0]!.getTime() - 60_000),
       })
       .returning({ id: chatConversations.id });
-    await db.insert(chatMessages).values(rows.map((r) => ({ ...r, conversationId: conversation!.id })));
+    const inserted = await db
+      .insert(chatMessages)
+      .values(rows.map((r) => ({ ...r, conversationId: conversation!.id })))
+      .returning({ id: chatMessages.id });
+    if (conv.notifyPatient) {
+      for (let i = conv.patientReadUntil + 1; i < conv.messages.length; i++) {
+        const m = conv.messages[i]!;
+        if (m.from === 'patient') continue;
+        await ctx.notify.notify({
+          tenantId: tenant.id,
+          userIds: [patient.id],
+          type: 'chat.message',
+          title: m.from === 'doctor' ? doctor.name : staffUser.name,
+          body: previewOf(m.body, 0, CHAT_PREVIEW_MAX_LENGTH),
+          url: '/mensagens',
+          tag: `chat-${conversation!.id}`,
+          data: { conversationId: conversation!.id, messageId: inserted[i]!.id },
+          push: false,
+        });
+      }
+    }
   }
 }

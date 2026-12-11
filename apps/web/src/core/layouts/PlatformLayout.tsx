@@ -50,7 +50,7 @@ export function PlatformLayout() {
               <button
                 type="button"
                 onClick={() => void logout()}
-                className="flex size-10 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted hover:text-text"
+                className="flex size-10 items-center justify-center rounded-control text-text-muted hover:bg-surface-muted hover:text-text"
                 aria-label={t('auth.logout')}
                 title={t('auth.logout')}
               >

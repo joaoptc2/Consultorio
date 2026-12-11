@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { type BootstrapResponse, defaultTheme, mergeTheme } from '@jornada/shared';
 import { type TestApp, buildTestApp } from '../../test/helpers.js';
-import { injectHead, serializeForScript } from './spa.js';
+import { injectHead, renderTenantHead, serializeForScript } from './spa.js';
 
 const AURORA_THEME = {
   brand: { name: 'Clínica Aurora', shortName: 'Aurora' },
@@ -242,6 +243,26 @@ describe('SPA serving with tenant head injection', () => {
     expect(serializeForScript({ a: '</script>&\u2028\u2029' })).toBe('{"a":"\\u003c/script\\u003e\\u0026\\u2028\\u2029"}');
     const out = injectHead('<html><head><script src="/x.js"></script></head><body></body></html>', '<title>X</title>', 'N1');
     expect(out).toBe('<html><head><script nonce="N1" src="/x.js"></script><title>X</title>\n  </head><body></body></html>');
+  });
+
+  it('derives color-scheme and the iOS status bar style from the theme background (one meta each)', () => {
+    const bootstrapFor = (bg: string) =>
+      ({
+        tenant: { id: '00000000-0000-0000-0000-000000000001', slug: 'noir', name: 'Noir', timezone: 'America/Sao_Paulo' },
+        theme: mergeTheme(defaultTheme, { colors: { bg, text: '#F2EEE6' } }),
+        assets: { logoUrl: null, logoDarkUrl: null, iconUrl: '/icons/icon-192.png' },
+        modules: [],
+        push: { publicKey: null },
+      }) as BootstrapResponse;
+    const dark = renderTenantHead(bootstrapFor('#0E0F12'), { iconVersion: 'v1', nonce: 'N' });
+    expect(dark).toContain('<meta name="color-scheme" content="dark">');
+    expect(dark).toContain('<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">');
+    expect(dark.match(/name="color-scheme"/g)).toHaveLength(1);
+    expect(dark.match(/apple-mobile-web-app-status-bar-style/g)).toHaveLength(1);
+    expect(dark).toContain('--jr-color-scheme:dark');
+    const light = renderTenantHead(bootstrapFor('#F3F3F1'), { iconVersion: 'v1', nonce: 'N' });
+    expect(light).toContain('<meta name="color-scheme" content="light">');
+    expect(light).toContain('<meta name="apple-mobile-web-app-status-bar-style" content="default">');
   });
 });
 

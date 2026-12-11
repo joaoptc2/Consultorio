@@ -26,7 +26,7 @@ import {
   AgendaTypeListResponseSchema,
   AgendaUpdateAppointmentBodySchema,
 } from '@jornada/shared';
-import { auditActor } from '../../../core/audit/index.js';
+import { auditActor, auditPatientRead } from '../../../core/audit/index.js';
 import { requirePermission } from '../../../core/http/guards.js';
 import type { ZodFastifyInstance } from '../../../core/modules/types.js';
 import { type AgendaRuntime, actorOf } from '../runtime.js';
@@ -92,7 +92,14 @@ export async function registerStaffRoutes(app: ZodFastifyInstance, rt: AgendaRun
 
   app.get('/appointments/:id/ics', { onRequest: read, schema: { params: IdParams } }, async (request, reply) => {
     const { tenantId } = request.user;
-    const ics = await svc.buildIcsFor(tenantId, await svc.getView(tenantId, request.params.id));
+    const view = await svc.getView(tenantId, request.params.id);
+    const ics = await svc.buildIcsFor(tenantId, view);
+    await auditPatientRead(rt.ctx.audit, request, {
+      action: 'agenda.appointment.ics',
+      entity: 'agenda_appointment',
+      entityId: view.row.id,
+      patientId: view.patient?.id ?? null,
+    });
     return reply
       .header('content-type', 'text/calendar; charset=utf-8')
       .header('content-disposition', `attachment; filename="${ics.filename}"`)

@@ -37,11 +37,14 @@ import type { PushSender } from './core/notifications/push.js';
 import { notificationRoutes } from './core/notifications/routes.js';
 import { platformAuthRoutes } from './core/platform/auth-routes.js';
 import { platformRoutes } from './core/platform/routes.js';
+import { privacyRoutes } from './core/privacy/routes.js';
+import { registerRetentionJob } from './core/privacy/retention.js';
 import { patientRoutes } from './core/patients/routes.js';
 import { RecordingRealtime } from './core/realtime/recording.js';
 import { SocketRealtime } from './core/realtime/socket.js';
 import type { Realtime, RealtimeUser } from './core/realtime/types.js';
-import { registerTenancy } from './core/tenancy/plugin.js';
+import { pathOf, registerTenancy } from './core/tenancy/plugin.js';
+import { listenTenancyChanges } from './core/tenancy/sync.js';
 import { meRoutes } from './core/users/me-routes.js';
 import { staffRoutes } from './core/users/staff-routes.js';
 import { apiModules } from './modules/index.js';
@@ -68,6 +71,10 @@ export interface BuildAppOptions {
   recordRealtime?: boolean;
   /** Register @fastify/rate-limit (default true). */
   rateLimit?: boolean;
+  /** LISTEN for tenancy changes announced by other processes (default true). */
+  tenancySync?: boolean;
+  /** Interval of the periodic session re-check of connected sockets (default 60 s). */
+  socketRevalidateMs?: number;
 }
 
 /** Content-Security-Policy: self + Google Fonts; inline scripts only with the per-response nonce. */
@@ -126,6 +133,20 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   });
   app.decorate('core', core);
 
+  // Host → tenant and module flags are cached in memory: changes made by this process are
+  // announced to the others (and changes made by scripts such as the seed reach this one).
+  const stopTenancySync =
+    opts.tenancySync === false
+      ? null
+      : await listenTenancyChanges(
+          db,
+          () => {
+            core.tenants.invalidateLocal();
+            core.modules.invalidate();
+          },
+          app.log,
+        );
+
   // ---------------------------------------------------------------- security & parsing
   app.decorateReply('scriptNonce', '');
   app.addHook('onRequest', async (_request, reply) => {
@@ -153,6 +174,27 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         }),
     });
   }
+
+  // JSON bodies: an empty body sent with `Content-Type: application/json` (common in fetch
+  // wrappers for body-less POSTs) is treated as "no body" instead of Fastify's 400
+  // FST_ERR_CTP_EMPTY_JSON_BODY. Routes with a body schema still validate it.
+  const defaultJsonParser = app.getDefaultJsonParser('error', 'ignore');
+  app.removeContentTypeParser('application/json');
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
+    if (typeof body === 'string' && body.trim() === '') return done(null, undefined);
+    defaultJsonParser(request, typeof body === 'string' ? body : body.toString('utf8'), done);
+  });
+
+  // Authenticated API answers carry health data: never let the browser (or a proxy) keep them,
+  // so nothing stays in the HTTP cache of a shared device after logout. Routes that set their own
+  // policy (files, .ics, bootstrap, unread counters) keep it.
+  app.addHook('onSend', async (request, reply, payload) => {
+    if (!reply.hasHeader('cache-control') && pathOf(request.url).startsWith('/api/')) {
+      reply.header('cache-control', 'no-store');
+      reply.header('pragma', 'no-cache');
+    }
+    return payload;
+  });
 
   registerCsrf(app);
   registerTenancy(app);
@@ -203,6 +245,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   await app.register(async (scope) => platformRoutes(scope.withTypeProvider<ZodTypeProvider>()));
   await app.register(async (scope) => brandingRoutes(scope.withTypeProvider<ZodTypeProvider>()));
   await app.register(async (scope) => internalRoutes(scope.withTypeProvider<ZodTypeProvider>()));
+  await app.register(async (scope) => privacyRoutes(scope.withTypeProvider<ZodTypeProvider>()));
   await mountModules(app);
 
   // ---------------------------------------------------------------- web app (SPA) + JSON 404
@@ -219,15 +262,20 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       if (!tenant || tenant.status !== 'active') return null;
       const user = await core.auth.authenticateAccessToken(cookies[ACCESS_COOKIE], tenant.id);
       if (!user) return null;
-      return { id: user.id, tenantId: user.tenantId, role: user.role, name: user.name };
+      return { id: user.id, tenantId: user.tenantId, role: user.role, name: user.name, sessionId: user.sessionId };
     });
+    // Safety net for revocations that bypass AuthService (expired sessions, other processes):
+    // sockets whose session is no longer valid are closed on the next pass.
+    socketRealtime.startRevalidation(opts.socketRevalidateMs ?? 60_000, (ids) => core.auth.validSessionIds(ids));
   }
 
   app.addHook('onClose', async () => {
+    if (stopTenancySync) await stopTenancySync();
     if (socketRealtime) await socketRealtime.close();
     if (ownsDb) await closeDb(db);
   });
 
+  await registerRetentionJob(core);
   await runModulesOnReady(core);
   return app;
 }

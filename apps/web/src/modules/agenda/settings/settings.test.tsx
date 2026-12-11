@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IDS, googleStatus, samir, samuel } from '../test/fixtures';
 import { renderAgenda } from '../test/render';
+import { GooglePrivacyCard } from './GooglePrivacyCard';
 import { GoogleSection } from './GoogleSection';
 
 vi.mock('@/core/realtime', () => ({ emitSocket: () => undefined, useSocketEvent: () => undefined }));
@@ -61,5 +62,41 @@ describe('GoogleSection', () => {
       links: [{ professionalId: IDS.samir, connectionId: CONNECTION, calendarId: 'samir-cal', calendarName: 'Cirurgias Dr. Samir', importExternal: true }],
     });
     expect(await screen.findByText('Agendas salvas. A sincronização começou.')).toBeInTheDocument();
+  });
+});
+
+describe('GooglePrivacyCard (SEC-6)', () => {
+  it('a mode with patient data can only be saved after accepting the LGPD notice', async () => {
+    const { calls } = renderAgenda(<GooglePrivacyCard />, {
+      role: 'admin',
+      routes: {
+        [`GET ${A}/google/status`]: googleStatus(),
+        [`PUT ${A}/google/privacy`]: googleStatus({
+          privacy: 'name_and_type',
+          privacyRequested: 'name_and_type',
+          privacyAck: { mode: 'name_and_type', userId: 'u1', userName: 'Marta Siqueira', at: '2026-12-10T12:00:00.000Z', noticeVersion: 1 },
+        }),
+      },
+    });
+    const typeOnly = await screen.findByRole('radio', { name: /Só o tipo/ });
+    expect(typeOnly).toBeChecked();
+    const save = screen.getByRole('button', { name: 'Salvar privacidade' });
+    expect(save).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('radio', { name: /Nome e tipo/ }));
+    expect(screen.getByText('Aviso de privacidade (LGPD)')).toBeInTheDocument();
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Li o aviso e autorizo/ }));
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ mode: 'name_and_type', acknowledged: true });
+    expect(await screen.findByText(/Confirmado por Marta Siqueira/)).toBeInTheDocument();
+  });
+
+  it('warns when a mode chosen elsewhere was never acknowledged (Google gets only the type)', async () => {
+    renderAgenda(<GooglePrivacyCard />, { role: 'admin', routes: { [`GET ${A}/google/status`]: googleStatus({ privacyRequested: 'full', privacy: 'type_only' }) } });
+    expect(await screen.findByText('Aguardando confirmação')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Completo/ })).toBeChecked();
   });
 });

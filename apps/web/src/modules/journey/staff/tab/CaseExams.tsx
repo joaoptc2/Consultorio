@@ -90,7 +90,7 @@ export function CaseExams({
               exam.status === 'submitted' && canReview && detail.active ? t('journey.examsCard.review') : t('journey.examsCard.view');
             return (
               <li key={exam.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
-                <span className="hidden size-10 shrink-0 items-center justify-center rounded-[0.75rem] bg-accent-soft text-accent sm:flex" aria-hidden="true">
+                <span className="hidden size-10 shrink-0 items-center justify-center rounded-[min(0.75rem,var(--jr-radius-input))] bg-accent-soft text-accent sm:flex" aria-hidden="true">
                   <FlaskConical className="size-5" strokeWidth={1.75} />
                 </span>
                 <div className="min-w-0 flex-1">

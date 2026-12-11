@@ -154,7 +154,7 @@ export function ColorInput({ label, value, onChange, hint, error, disabled, clas
       >
         <span className="relative inline-flex shrink-0">
           <span
-            className={cn('block rounded-[0.5rem] border border-border', compact ? 'size-7' : 'size-9')}
+            className={cn('block rounded-[min(0.5rem,var(--jr-radius-input))] border border-border', compact ? 'size-7' : 'size-9')}
             // The swatch shows user data (the color being edited), not a hard-coded brand color.
             style={{ background: pickerHex ?? value }}
             aria-hidden="true"
@@ -230,7 +230,7 @@ export function ActionsMenu({ items, label, className }: { items: ActionsMenuIte
                 disabled={item.disabled}
                 onSelect={() => item.onSelect()}
                 className={cn(
-                  'flex min-h-10 cursor-pointer select-none items-center gap-2.5 rounded-[0.6rem] px-3 text-sm font-medium outline-none',
+                  'flex min-h-10 cursor-pointer select-none items-center gap-2.5 rounded-[min(0.6rem,var(--jr-radius-input))] px-3 text-sm font-medium outline-none',
                   'data-[highlighted]:bg-surface-muted data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
                   item.tone === 'danger' && 'text-danger',
                 )}

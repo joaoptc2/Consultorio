@@ -11,9 +11,16 @@ export interface EmittedEvent {
  * Wraps a Realtime and records every emit (tests). Without an inner implementation it is a no-op
  * realtime (used by CLI scripts).
  */
+export interface DisconnectRecord {
+  kind: 'user' | 'session' | 'tenant';
+  tenantId: string;
+  id: string;
+}
+
 export class RecordingRealtime implements Realtime {
   readonly emitted: EmittedEvent[] = [];
   readonly handlers: ConnectionHandler[] = [];
+  readonly disconnects: DisconnectRecord[] = [];
 
   constructor(private readonly inner?: Realtime, private readonly record = true) {}
 
@@ -37,6 +44,21 @@ export class RecordingRealtime implements Realtime {
     this.inner?.onConnection(handler);
   }
 
+  disconnectUser(tenantId: string, userId: string): void {
+    if (this.record) this.disconnects.push({ kind: 'user', tenantId, id: userId });
+    this.inner?.disconnectUser(tenantId, userId);
+  }
+
+  disconnectSession(tenantId: string, sessionId: string): void {
+    if (this.record) this.disconnects.push({ kind: 'session', tenantId, id: sessionId });
+    this.inner?.disconnectSession(tenantId, sessionId);
+  }
+
+  disconnectTenant(tenantId: string): void {
+    if (this.record) this.disconnects.push({ kind: 'tenant', tenantId, id: tenantId });
+    this.inner?.disconnectTenant(tenantId);
+  }
+
   /** Events emitted to a room (optionally filtered by event name). */
   to(room: string, event?: string): EmittedEvent[] {
     return this.emitted.filter((e) => e.room === room && (!event || e.event === event));
@@ -44,6 +66,7 @@ export class RecordingRealtime implements Realtime {
 
   reset(): void {
     this.emitted.length = 0;
+    this.disconnects.length = 0;
   }
 
   private push(room: string, event: string, payload: unknown): void {

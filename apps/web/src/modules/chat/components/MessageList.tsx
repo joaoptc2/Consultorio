@@ -61,7 +61,7 @@ function ListSkeleton({ viewer }: { viewer: Viewer }) {
       {rows.map((row, i) => (
         <div key={i} className={cn('flex flex-col gap-1.5', row.side === 'out' ? 'items-end' : 'items-start')}>
           {viewer === 'patient' && row.side === 'in' ? <Skeleton className="h-3 w-28" /> : null}
-          <Skeleton className={cn('rounded-[1.125rem]!', row.w, row.h)} />
+          <Skeleton className={cn('rounded-[min(1.125rem,var(--jr-radius-card))]', row.w, row.h)} />
           <Skeleton className="h-2.5 w-10" />
         </div>
       ))}
@@ -200,7 +200,7 @@ export function MessageList({
                     <button
                       type="button"
                       onClick={() => onLoadOlder()}
-                      className="min-h-9 rounded-full px-4 text-xs font-semibold text-text-muted hover:bg-surface-muted hover:text-text"
+                      className="min-h-9 rounded-control px-4 text-xs font-semibold text-text-muted hover:bg-surface-muted hover:text-text"
                     >
                       {t('chat.list.loadOlder')}
                     </button>
@@ -235,7 +235,7 @@ export function MessageList({
         <button
           type="button"
           onClick={() => scrollToBottom(true)}
-          className="absolute bottom-3 left-1/2 inline-flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-full bg-primary px-4 text-[0.8125rem] font-semibold text-primary-fg shadow-lg animate-[jr-fade-in_160ms_ease-out]"
+          className="absolute bottom-3 left-1/2 inline-flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-control bg-primary px-4 text-[0.8125rem] font-semibold text-primary-fg shadow-lg animate-[jr-fade-in_160ms_ease-out]"
         >
           <ArrowDown className="size-4" aria-hidden="true" />
           {t.plural('chat.list.newMessages', unseen)}
@@ -249,7 +249,7 @@ export function MessageList({
 export function TypingIndicator({ text, side = 'in' }: { text: string; side?: 'in' | 'out' }) {
   return (
     <div className={cn('mt-3 flex items-center gap-2 px-1 text-xs text-text-muted', side === 'out' && 'justify-end')} role="status">
-      <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-3 py-2" aria-hidden="true">
+      <span className="inline-flex items-center gap-1 rounded-[min(1.125rem,var(--jr-radius-card))] border border-border bg-surface px-3 py-2" aria-hidden="true">
         {[0, 1, 2].map((i) => (
           <span key={i} className="size-1.5 animate-pulse rounded-full bg-text-muted" style={{ animationDelay: `${i * 160}ms` }} />
         ))}

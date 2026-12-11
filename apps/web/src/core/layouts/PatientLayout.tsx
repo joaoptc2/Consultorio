@@ -4,6 +4,7 @@ import { NavLink, Outlet } from 'react-router';
 import { useT } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { PageSpinner } from '../ui/feedback';
+import { OfflineBanner } from '../pwa/offline';
 import { useEnabledModules } from '../modules/ModulesProvider';
 import { collectPatientTabs } from '../modules/registry';
 import type { NavItem } from '../modules/types';
@@ -51,7 +52,7 @@ function TabBar({ tabs }: { tabs: NavItem[] }) {
                           count && count > 0 ? (
                             <span className="absolute -right-2.5 -top-1.5 flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-accent px-1 text-[0.625rem] font-bold leading-none text-accent-fg ring-2 ring-surface">
                               {count > 99 ? '99+' : count}
-                              <span className="sr-only"> {t('nav.badge', { count })}</span>
+                              <span className="sr-only"> {t.plural('nav.badge', count)}</span>
                             </span>
                           ) : null
                         }
@@ -86,6 +87,7 @@ export function PatientLayout() {
       >
         {t('nav.skipToContent')}
       </a>
+      <OfflineBanner className="sticky top-0 pt-[calc(env(safe-area-inset-top)+0.625rem)]" />
       <main
         id="conteudo"
         className={cn(

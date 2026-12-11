@@ -1,4 +1,5 @@
 import { platformMessages } from './pt-BR.platform';
+import { privacyMessages } from './pt-BR.privacy';
 import { staffMessages } from './pt-BR.staff';
 
 /**
@@ -11,6 +12,7 @@ import { staffMessages } from './pt-BR.staff';
 export const coreMessages = {
   ...staffMessages,
   ...platformMessages,
+  ...privacyMessages,
   // ------------------------------------------------------------------ common
   'common.save': 'Salvar',
   'common.saving': 'Salvando…',
@@ -123,12 +125,14 @@ export const coreMessages = {
   'nav.settings': 'Configurações',
   'nav.openMenu': 'Abrir menu',
   'nav.closeMenu': 'Fechar menu',
-  'nav.badge': '{count} novos',
+  'nav.badge.one': '{count} novo',
+  'nav.badge.other': '{count} novos',
   'nav.skipToContent': 'Pular para o conteúdo',
 
   // ------------------------------------------------------------------ patient home
   'home.notifications': 'Notificações',
-  'home.notificationsUnread': 'Notificações, {count} não lidas',
+  'home.notificationsUnread.one': 'Notificações, {count} não lida',
+  'home.notificationsUnread.other': 'Notificações, {count} não lidas',
   'home.account': 'Minha conta',
   'home.greeting': 'Olá, {firstName}',
   'home.empty.title': 'Tudo certo por aqui',
@@ -143,6 +147,7 @@ export const coreMessages = {
   'notifications.unread.other': '{count} não lidas',
   'notifications.empty.title': 'Nenhuma notificação',
   'notifications.empty.description': 'Quando a clínica enviar avisos, eles aparecem aqui.',
+  'notifications.empty.staffDescription': 'Avisos para você, como exames enviados, conversas encaminhadas e pedidos de remarcação, aparecem aqui.',
   'notifications.loadMore': 'Carregar mais',
   'notifications.allRead': 'Todas as notificações foram marcadas como lidas.',
 
@@ -210,6 +215,7 @@ export const coreMessages = {
   'pwa.updateAvailable': 'Nova versão disponível',
   'pwa.update': 'Atualizar',
   'pwa.offline': 'Você está sem conexão. Algumas informações podem estar desatualizadas.',
+  'pwa.offlinePending': 'Você está sem conexão. Esta tela vai carregar assim que a internet voltar.',
 
   // ------------------------------------------------------------------ staff
   'staff.greeting.morning': 'Bom dia, {firstName}',

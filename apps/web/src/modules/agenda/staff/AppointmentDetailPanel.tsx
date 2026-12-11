@@ -167,7 +167,7 @@ export function AppointmentDetailPanel({ appointmentId, item, onClose, onEdit, o
         {variant === 'card' ? <IconButton icon={X} variant="ghost" size="sm" aria-label={t('agenda.detail.close')} onClick={onClose} /> : null}
       </div>
       <p className="pr-20 text-[0.6875rem] font-semibold uppercase leading-4 tracking-[0.22em] text-text-muted">{eyebrow}</p>
-      <h2 className="font-sans mt-[0.6875rem] text-[1.25rem] font-bold leading-tight text-text">{itemName(appointment)}</h2>
+      <h2 className="font-heading mt-[0.6875rem] text-[1.25rem] font-bold leading-tight text-text">{itemName(appointment)}</h2>
 
       <dl className="mt-[0.9375rem] flex flex-col gap-2">
         <InfoRow label={t('agenda.detail.when')}>{whenLabel(appointment, timeZone)}</InfoRow>
