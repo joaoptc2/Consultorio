@@ -1,7 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { type BootstrapResponse, DEFAULT_TIMEZONE, type TenantAssetKind } from '@jornada/shared';
 import { fileVersion, PLATFORM_THEME, themeIconVersion } from '../branding/service.js';
-import type { CoreContext } from '../context.js';
+import { type CoreContext, createModuleContext } from '../context.js';
 import { tenantAssets } from '../db/schema.js';
 import { loadTenantTheme } from '../tenancy/theme.js';
 import type { TenantContext } from '../tenancy/types.js';
@@ -34,6 +34,16 @@ export async function buildBootstrap(core: CoreContext, tenant: TenantContext): 
     loadTenantAssetIds(core, tenant.id, ['logo', 'logo_dark', 'icon_192']),
     core.modules.publicModules(tenant.id),
   ]);
+  // Live module state (`publicState`, e.g. WhatsApp connected) on top of the public settings.
+  for (const entry of modules) {
+    const def = core.registry.get(entry.key);
+    if (!def?.publicState) continue;
+    try {
+      entry.settings = { ...entry.settings, ...(await def.publicState(createModuleContext(core, def.key), tenant.id)) };
+    } catch (err) {
+      core.logger.error({ err, module: def.key }, 'publicState failed');
+    }
+  }
   return {
     kind: 'tenant',
     tenant: { id: tenant.id, slug: tenant.slug, name: tenant.name, timezone: tenant.timezone },

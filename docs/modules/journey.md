@@ -76,7 +76,9 @@ Tabelas do contrato, todas com `tenant_id` + índice. Diferenças/acréscimos:
 - Socket: `journey:case.updated` `{ caseId, patientId, reason }` para o paciente e para a sala da equipe a cada
   mudança (`case.created`, `case.updated`, `status.auto`, `case.surgery_synced`, `content.updated`,
   `task.completed`, `task.uncompleted`, `exam.submitted`, `exam.reviewed`). O web refaz o fetch.
-- Eventos emitidos: `journey.case.updated`, `journey.exam.submitted` (só quando o paciente envia).
+- Eventos emitidos: `journey.case.updated`, `journey.exam.submitted` (só quando o paciente envia) e
+  `journey.task.reminder.sent { tenantId, patientId, caseId, count, dueAt }` (um por paciente lembrado no job
+  diário; `dueAt` = menor prazo entre as tarefas lembradas), para um canal externo mandar o aviso.
 - Escuta `agenda.appointment.changed` (só `kind = surgery`, só com o módulo ligado): vincula por `caseId`, pelo
   `surgery_appointment_id` salvo, pela mesma data, ou ao caso ativo sem data; cancelamento de cirurgia futura limpa a data.
 - Jobs: `journey.tick` (cron `7 * * * *`) enfileira `journey.tenant-tick` por tenant com o módulo ligado; cada um

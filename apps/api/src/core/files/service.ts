@@ -6,7 +6,7 @@ import type { AuthUser } from '../auth/types.js';
 import type { Db } from '../db/client.js';
 import { type FileRow, files } from '../db/schema.js';
 import { AppError, Errors } from '../http/errors.js';
-import { extensionForMime, fileNameForMime, sniffMime } from './mime.js';
+import { SNIFF_HEAD_BYTES, extensionForMime, fileNameForMime, sniffMime } from './mime.js';
 import type { FileStorage } from './storage.js';
 
 export interface SaveFileInput {
@@ -34,13 +34,19 @@ export interface OpenedFile {
   stream: Readable;
 }
 
+/** Inclusive byte range of a partial read (`Range: bytes=start-end`). */
+export interface ByteRange {
+  start: number;
+  end: number;
+}
+
 export interface FilesService {
   /** Validates (size + sniffed type), stores bytes and inserts the `files` row. */
   save(input: SaveFileInput): Promise<FileRow>;
   /** File row of the tenant, or null. */
   get(tenantId: string, fileId: string): Promise<FileRow | null>;
-  /** File row + byte stream (404 when missing). Does NOT check permissions — use assertCanRead first. */
-  open(tenantId: string, fileId: string): Promise<OpenedFile>;
+  /** File row + byte stream (404 when missing), optionally a byte range. Does NOT check permissions — use assertCanRead first. */
+  open(tenantId: string, fileId: string, range?: ByteRange): Promise<OpenedFile>;
   /** Access rule: staff read any file of their tenant; patients read files they uploaded or whose patient_id is them. */
   canRead(user: AuthUser, file: FileRow): boolean;
   /** Returns the file if `user` may read it; throws 404 (missing / other tenant) or 403. */
@@ -50,7 +56,7 @@ export interface FilesService {
   toDto(file: FileRow): FileDto;
 }
 
-const HEAD_BYTES = 16;
+const HEAD_BYTES = SNIFF_HEAD_BYTES;
 
 class LimitedHashingStream extends Transform {
   readonly hash = createHash('sha256');
@@ -81,7 +87,7 @@ export class DefaultFilesService implements FilesService {
   async save(input: SaveFileInput): Promise<FileRow> {
     const maxBytes = input.maxBytes ?? this.defaults.maxBytes;
     const allowed = input.allowedMimes ?? ALLOWED_UPLOAD_MIME;
-    const detect = input.detectMime ?? ((head: Buffer) => sniffMime(head));
+    const detect = input.detectMime ?? ((head: Buffer, declared: string | undefined) => sniffMime(head, declared));
     const id = randomUUID();
     const now = new Date();
     const keyBase = `${input.tenantId}/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}/${id}`;
@@ -155,7 +161,12 @@ export class DefaultFilesService implements FilesService {
 
   private assertAllowed(mime: string | null, allowed: readonly string[]): asserts mime is string {
     if (!mime || !allowed.includes(mime)) {
-      throw new AppError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Tipo de arquivo não permitido. Envie uma imagem ou PDF.');
+      const media = allowed.some((m) => m.startsWith('audio/') || m.startsWith('video/'));
+      throw new AppError(
+        415,
+        'UNSUPPORTED_MEDIA_TYPE',
+        media ? 'Tipo de arquivo não permitido. Envie uma imagem, PDF, áudio ou vídeo.' : 'Tipo de arquivo não permitido. Envie uma imagem ou PDF.',
+      );
     }
   }
 
@@ -168,11 +179,11 @@ export class DefaultFilesService implements FilesService {
     return row ?? null;
   }
 
-  async open(tenantId: string, fileId: string): Promise<OpenedFile> {
+  async open(tenantId: string, fileId: string, range?: ByteRange): Promise<OpenedFile> {
     const file = await this.get(tenantId, fileId);
     if (!file) throw Errors.notFound('Arquivo não encontrado.');
     try {
-      const stream = await this.storage.get(file.storageKey);
+      const stream = await this.storage.get(file.storageKey, range);
       return { file, stream };
     } catch {
       throw Errors.notFound('Arquivo não encontrado.');

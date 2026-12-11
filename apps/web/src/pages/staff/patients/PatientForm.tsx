@@ -1,7 +1,8 @@
-import { CreatePatientBodySchema, type CreatePatientBody, type PatientDto } from '@jornada/shared';
+import { CreatePatientBodySchema, type CreatePatientBody, type PatientDto, formatE164, toE164 } from '@jornada/shared';
 import { useT } from '@/core/i18n';
-import { Input, Textarea } from '@/core/ui';
+import { Input, Notice, Textarea, useDebouncedValue } from '@/core/ui';
 import { type FieldErrors, emptyToNull, zodFieldErrors } from '../../common/forms';
+import { usePatientPhoneLookup } from '../queries';
 
 export interface PatientFormState {
   name: string;
@@ -49,6 +50,38 @@ export function validatePatientForm(form: PatientFormState): { body: CreatePatie
   return { body, errors: {} };
 }
 
+/** Duplicate-phone check of the patient form (other patients with the same number). */
+export interface PhoneCheckOptions {
+  /** Patient being edited (excluded from the duplicates). */
+  excludeId?: string;
+  /** Saved phone: no lookup while the field still holds the same number. */
+  savedPhone?: string | null;
+}
+
+/**
+ * Warning shown when the typed phone (with or without the 9th digit) already belongs to other
+ * patients of the clinic. Only a warning: families may share a number, but the WhatsApp channel
+ * cannot tell them apart.
+ */
+function PhoneDuplicateNotice({ phone, check }: { phone: string; check: PhoneCheckOptions }) {
+  const t = useT();
+  const debounced = useDebouncedValue(phone, 400);
+  const e164 = toE164(debounced);
+  const unchanged = e164 !== null && e164 === toE164(check.savedPhone ?? null);
+  const lookup = usePatientPhoneLookup(unchanged ? null : e164, check.excludeId);
+  // Stale data of another number must not flash while typing.
+  const duplicates = lookup.data && lookup.data.phoneE164 === toE164(phone) ? lookup.data.duplicates : [];
+  if (duplicates.length === 0) return null;
+  const names = duplicates.map((d) => (d.status === 'disabled' ? t('patients.field.phoneDuplicateDisabled', { name: d.name }) : d.name));
+  return (
+    <Notice tone="warning" className="sm:col-span-2" title={t('patients.field.phoneDuplicateTitle')}>
+      {duplicates.length === 1
+        ? t('patients.field.phoneDuplicateOne', { name: names[0] })
+        : t('patients.field.phoneDuplicateMany', { names: names.join(', ') })}
+    </Notice>
+  );
+}
+
 /** Patient fields (name, e-mail, phone, birth date, CPF, notes). */
 export function PatientFields({
   form,
@@ -56,14 +89,18 @@ export function PatientFields({
   errors,
   disabled,
   autoFocus,
+  phoneCheck,
 }: {
   form: PatientFormState;
   onChange: (field: PatientField, value: string) => void;
   errors: FieldErrors<PatientField>;
   disabled?: boolean;
   autoFocus?: boolean;
+  /** Enables the normalized-number hint's duplicate lookup (omit in read-only views). */
+  phoneCheck?: PhoneCheckOptions;
 }) {
   const t = useT();
+  const phoneE164 = toE164(form.phone);
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <Input
@@ -94,12 +131,13 @@ export function PatientFields({
         inputMode="tel"
         placeholder={t('account.phonePlaceholder')}
         optional
-        hint={t('patients.field.phoneHint')}
+        hint={phoneE164 ? t('patients.field.phoneNormalized', { phone: formatE164(phoneE164) }) : t('patients.field.phoneHint')}
         value={form.phone}
         onChange={(e) => onChange('phone', e.target.value)}
         error={errors.phone}
         disabled={disabled}
       />
+      {phoneCheck ? <PhoneDuplicateNotice phone={form.phone} check={phoneCheck} /> : null}
       <Input
         label={t('patients.field.birthDate')}
         type="date"

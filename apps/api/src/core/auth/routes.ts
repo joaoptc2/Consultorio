@@ -206,6 +206,7 @@ export async function authRoutes(app: ZodFastifyInstance): Promise<void> {
         expiresAt: expiresAt.toISOString(),
         requiresConsent,
         documents,
+        phoneE164: user.phoneE164 ?? null,
       };
     },
   );
@@ -269,6 +270,21 @@ export async function authRoutes(app: ZodFastifyInstance): Promise<void> {
       if (found.user.status === 'invited') {
         await core.events.emit('user.activated', { tenantId: tenant.id, userId: user!.id, role: user!.role });
       }
+      // Optional module fields of the invite page (e.g. WhatsApp opt-in): only modules installed and
+      // enabled for the clinic; each listener validates its own value.
+      const extensions: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(request.body.extensions ?? {})) {
+        if (core.registry.has(key) && (await core.modules.isEnabled(tenant.id, key))) extensions[key] = value;
+      }
+      await core.events.emit('user.invite.accepted', {
+        tenantId: tenant.id,
+        userId: user!.id,
+        role: user!.role,
+        extensions,
+        ip: request.ip,
+        userAgent: request.headers['user-agent'] ?? null,
+        at: now.toISOString(),
+      });
       setAuthCookies(reply, core.env, session.accessToken, session.refreshToken);
       return buildMeResponse(user!, tenant);
     },

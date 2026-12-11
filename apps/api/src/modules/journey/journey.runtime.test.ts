@@ -102,8 +102,13 @@ describe('journey — jobs, agenda listener and service', () => {
     const w = await journeyWorld(t, { settings: { reminderHour: 0 } });
     // Surgery in 2 days → "Jejum de 8 horas" (-1) is due tomorrow.
     const c = await sampleCase(t, w, { surgeryDays: 2 });
+    const reminders: DomainEvents['journey.task.reminder.sent'][] = [];
+    const off = t.core.events.on('journey.task.reminder.sent', (e) => {
+      reminders.push(e);
+    });
     await t.jobs.send(JOURNEY_TENANT_TICK_JOB, { tenantId: w.tenant.id });
     await t.jobs.drain();
+    off();
     const notes = await t.db
       .select()
       .from(notifications)
@@ -118,6 +123,8 @@ describe('journey — jobs, agenda listener and service', () => {
       .from(journeyCaseTasks)
       .where(and(eq(journeyCaseTasks.caseId, c.id), eq(journeyCaseTasks.title, 'Jejum de 8 horas')));
     expect(jejum!.reminderSentAt).not.toBeNull();
+    // One event per patient for external channels (no task titles: no clinical content).
+    expect(reminders).toEqual([{ tenantId: w.tenant.id, patientId: w.patient.id, caseId: c.id, count: 1, dueAt: jejum!.dueAt!.toISOString() }]);
 
     await t.jobs.send(JOURNEY_TENANT_TICK_JOB, { tenantId: w.tenant.id });
     await t.jobs.drain();

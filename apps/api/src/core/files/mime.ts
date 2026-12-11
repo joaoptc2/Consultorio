@@ -1,8 +1,17 @@
+/** Bytes of the upload head given to `sniffMime` (enough for every signature below). */
+export const SNIFF_HEAD_BYTES = 16;
+
+/** ISO base media (`ftyp`) brands of plain MP4 files (video unless the client declared audio). */
+const MP4_BRANDS = new Set(['isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'avc1', 'dash', 'M4V ', 'M4VH', 'M4VP', 'MSNV', 'f4v ', 'mmp4']);
+const M4A_BRANDS = new Set(['M4A ', 'M4B ', 'M4P ', 'F4A ', 'F4B ']);
+
 /**
  * Detects the real type of an upload from its first bytes (never trust the client's Content-Type).
- * Returns the canonical MIME or null when the content is not an allowed image/PDF.
+ * Returns the canonical MIME or null when the content is not a known image/PDF/audio/video. Which
+ * types a purpose accepts is decided by the caller (`allowedMimes`); `declaredMime` only settles the
+ * audio-vs-video ambiguity of generic MP4 containers (`audio/*` declared → `audio/mp4`).
  */
-export function sniffMime(head: Buffer): string | null {
+export function sniffMime(head: Buffer, declaredMime?: string | null): string | null {
   if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'image/jpeg';
   if (head.length >= 8 && head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
     return 'image/png';
@@ -19,6 +28,22 @@ export function sniffMime(head: Buffer): string | null {
     const brand = head.subarray(8, 12).toString('ascii');
     if (['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis'].includes(brand)) return 'image/heic';
     if (['mif1', 'msf1', 'heif'].includes(brand)) return 'image/heif';
+    if (M4A_BRANDS.has(brand)) return 'audio/mp4';
+    if (brand.startsWith('3gp') || brand.startsWith('3g2') || brand.startsWith('3ge') || brand.startsWith('3gs')) return 'video/3gpp';
+    if (MP4_BRANDS.has(brand)) return (declaredMime ?? '').toLowerCase().startsWith('audio/') ? 'audio/mp4' : 'video/mp4';
+    return null;
+  }
+  // Audio.
+  if (head.length >= 4 && head.subarray(0, 4).toString('ascii') === 'OggS') return 'audio/ogg';
+  if (head.length >= 9 && head.subarray(0, 9).toString('ascii') === '#!AMR-WB\n') return 'audio/amr-wb';
+  if (head.length >= 6 && head.subarray(0, 6).toString('ascii') === '#!AMR\n') return 'audio/amr';
+  if (head.length >= 3 && head.subarray(0, 3).toString('ascii') === 'ID3') return 'audio/mpeg';
+  if (head.length >= 2 && head[0] === 0xff) {
+    const b1 = head[1]!;
+    // ADTS (raw AAC): sync 0xFFF, layer 00.
+    if ((b1 & 0xf6) === 0xf0) return 'audio/aac';
+    // MPEG audio frame (MP3 without ID3): sync 0xFFE, version ≠ reserved, layer ≠ reserved.
+    if ((b1 & 0xe0) === 0xe0 && (b1 & 0x18) !== 0x08 && (b1 & 0x06) !== 0x00) return 'audio/mpeg';
   }
   return null;
 }
@@ -33,6 +58,14 @@ const EXTENSIONS: Record<string, string> = {
   'application/pdf': '.pdf',
   'image/svg+xml': '.svg',
   'image/x-icon': '.ico',
+  'audio/ogg': '.ogg',
+  'audio/mpeg': '.mp3',
+  'audio/mp4': '.m4a',
+  'audio/aac': '.aac',
+  'audio/amr': '.amr',
+  'audio/amr-wb': '.awb',
+  'video/mp4': '.mp4',
+  'video/3gpp': '.3gp',
 };
 
 export function extensionForMime(mime: string): string {
@@ -44,6 +77,13 @@ const ALIASES: Record<string, readonly string[]> = {
   'image/jpeg': ['.jpg', '.jpeg', '.jpe'],
   'image/heif': ['.heif', '.heic'],
   'image/heic': ['.heic', '.heif'],
+  'audio/ogg': ['.ogg', '.oga', '.opus'],
+  'audio/mpeg': ['.mp3', '.mpga', '.mpeg'],
+  'audio/mp4': ['.m4a', '.mp4', '.m4b'],
+  'audio/aac': ['.aac'],
+  'audio/amr': ['.amr'],
+  'video/mp4': ['.mp4', '.m4v'],
+  'video/3gpp': ['.3gp', '.3gpp', '.3g2'],
 };
 
 /**

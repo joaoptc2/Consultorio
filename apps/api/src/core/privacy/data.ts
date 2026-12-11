@@ -163,6 +163,7 @@ export async function anonymizePatient(core: CoreContext, tenantId: string, pati
         name: ANONYMIZED_PATIENT_NAME,
         email: `anonimizado-${patientId}@anonimizado.invalid`,
         phone: null,
+        phoneE164: null,
         passwordHash: null,
         avatarFileId: null,
         jobTitle: null,

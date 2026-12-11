@@ -60,4 +60,47 @@ export const NOTIFICATION_COPY: readonly NotificationCopyEntry[] = [
     body: '{appointment} ({when}) foi removido do Google Agenda e cancelado no app.',
     vars: ['appointment', 'patient', 'when'],
   },
+  // ---- whatsapp
+  {
+    type: 'whatsapp.unmatched',
+    source: 'whatsapp',
+    title: 'WhatsApp de número não identificado',
+    body: '{contact} enviou uma mensagem pelo WhatsApp. Vincule a uma paciente ou ignore.',
+    vars: ['contact', 'phone'],
+  },
+  {
+    type: 'whatsapp.account.error',
+    source: 'whatsapp',
+    title: 'WhatsApp com problema na conexão',
+    body: 'A Meta recusou o acesso ao número da clínica ({error}). Revise as credenciais em Configurações → WhatsApp.',
+    vars: ['error'],
+  },
+  {
+    type: 'whatsapp.account.restricted',
+    source: 'whatsapp',
+    title: 'WhatsApp restrito pela Meta',
+    body: 'A Meta informou uma restrição na conta do WhatsApp da clínica ({event}). Veja o WhatsApp Manager.',
+    vars: ['event'],
+  },
+  {
+    type: 'whatsapp.account.quality',
+    source: 'whatsapp',
+    title: 'Qualidade do número do WhatsApp: {quality}',
+    body: 'A Meta avaliou a qualidade do número da clínica como {quality}. Evite mensagens que as pacientes não esperam.',
+    vars: ['quality'],
+  },
+  {
+    type: 'whatsapp.template.rejected',
+    source: 'whatsapp',
+    title: 'Modelo do WhatsApp recusado',
+    body: 'O modelo {template} foi recusado pela Meta{reason}.',
+    vars: ['template', 'reason'],
+  },
+  {
+    type: 'whatsapp.template.paused',
+    source: 'whatsapp',
+    title: 'Modelo do WhatsApp {status}',
+    body: 'O modelo {template} foi {status} pela Meta e não será enviado até voltar a ser aprovado.',
+    vars: ['template', 'status'],
+  },
 ];

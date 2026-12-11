@@ -11,6 +11,7 @@ const SCOPES = {
   journey: { schema: './src/modules/journey/schema.ts', out: './src/modules/journey/migrations' },
   chat: { schema: './src/modules/chat/schema.ts', out: './src/modules/chat/migrations' },
   agenda: { schema: './src/modules/agenda/schema.ts', out: './src/modules/agenda/migrations' },
+  whatsapp: { schema: './src/modules/whatsapp/schema.ts', out: './src/modules/whatsapp/migrations' },
 } as const;
 
 type Scope = keyof typeof SCOPES;

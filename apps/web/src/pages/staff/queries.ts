@@ -10,6 +10,7 @@ import type {
   PatientDto,
   PatientListQuery,
   PatientListResponse,
+  PatientPhoneLookupResponse,
   StaffDto,
   StaffListResponse,
   UpdatePatientBody,
@@ -23,6 +24,7 @@ export const staffKeys = {
   patients: ['patients'] as const,
   patientList: (params: PatientListQuery) => ['patients', 'list', params] as const,
   patient: (id: string) => ['patients', 'detail', id] as const,
+  phoneLookup: (phoneE164: string, excludeId: string | undefined) => ['patients', 'phone-lookup', phoneE164, excludeId ?? null] as const,
   team: ['staff'] as const,
   teamList: (includeDisabled: boolean) => ['staff', 'list', { includeDisabled }] as const,
   clinic: ['admin', 'clinic'] as const,
@@ -55,6 +57,22 @@ export function usePatient(id: string) {
     // Every GET is audited (LGPD): avoid refetching on every focus.
     staleTime: 60_000,
     refetchOnWindowFocus: false,
+  });
+}
+
+/**
+ * Other patients of the clinic with the same phone (with or without the 9th digit). Pass the
+ * already-normalized E.164 number (null = no lookup). Lookups with matches are audited (LGPD).
+ */
+export function usePatientPhoneLookup(phoneE164: string | null, excludeId?: string) {
+  return useQuery({
+    queryKey: staffKeys.phoneLookup(phoneE164 ?? '', excludeId),
+    queryFn: ({ signal }) =>
+      api.get<PatientPhoneLookupResponse>(endpoints.patients.phoneLookup, { signal, query: { phone: phoneE164, excludeId } }),
+    enabled: phoneE164 !== null,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
   });
 }
 

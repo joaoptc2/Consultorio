@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router';
 import { api, endpoints, errorMessage, isApiError } from '@/core/api';
 import { useAuth, useCurrentUser } from '@/core/auth';
 import { useT } from '@/core/i18n';
+import { Slot } from '@/core/modules';
 import { formatPhone } from '@/core/lib/format';
 import { PushRow, useInstallFlow } from '@/core/pwa';
 import { Avatar, Button, Card, Input, Notice, PageHeader, PasswordInput, SectionLabel, SettingsRow, Sheet, useToast } from '@/core/ui';
@@ -187,6 +188,8 @@ export default function AccountPage() {
           <InstallRow />
         </Card>
       </section>
+
+      <Slot name="account.sections" props={{ userId: user.id, role: user.role }} />
 
       <section aria-labelledby="conta-seguranca" className="flex flex-col gap-3">
         <SectionLabel as="h2">

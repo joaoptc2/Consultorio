@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { toE164 } from '../phone.js';
 
 /** ISO-8601 datetime string in UTC (what the API sends for every timestamp). */
 export const IsoDateTime = z.string();
@@ -50,7 +51,11 @@ export const PasswordSchema = z
 
 export const PersonNameSchema = z.string().trim().min(2, 'Informe o nome').max(120);
 
-/** Phone as typed by the user; normalized server-side (digits, optional leading +). */
+/**
+ * Phone as typed by the user. Output kept as before (digits, with the leading `+` when typed), but
+ * the number must be convertible to E.164 by `toE164` (Brazilian numbers validated; see
+ * `phone.ts`) — the API derives `users.phone_e164` from it.
+ */
 export const PhoneSchema = z
   .string()
   .trim()
@@ -60,6 +65,6 @@ export const PhoneSchema = z
     const digits = v.replace(/\D/g, '');
     return digits.length === 0 ? null : (v.trim().startsWith('+') ? '+' : '') + digits;
   })
-  .refine((v) => v === null || (v.replace('+', '').length >= 10 && v.replace('+', '').length <= 15), 'Telefone inválido');
+  .refine((v) => v === null || (v.replace('+', '').length >= 10 && v.replace('+', '').length <= 15 && toE164(v) !== null), 'Telefone inválido');
 
 export const HexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Cor inválida (#RRGGBB)');

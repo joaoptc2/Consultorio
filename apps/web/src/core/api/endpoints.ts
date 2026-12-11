@@ -56,6 +56,7 @@ export const endpoints = {
   },
   patients: {
     list: '/api/patients',
+    phoneLookup: '/api/patients/phone-lookup',
     byId: (id: string) => `/api/patients/${encodeURIComponent(id)}`,
     invite: (id: string) => `/api/patients/${encodeURIComponent(id)}/invite`,
     disable: (id: string) => `/api/patients/${encodeURIComponent(id)}/disable`,

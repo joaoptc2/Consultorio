@@ -76,6 +76,11 @@ export const PlatformModuleDtoSchema = z.object({
   /** Settings keys the clinic admin may edit in `/painel/configuracoes`. */
   clinicEditableSettings: z.array(z.string()),
   updatedAt: IsoDateTime.nullable(),
+  /**
+   * Live state of an enabled module (`publicState` of the API module, e.g. WhatsApp
+   * `{ connected, displayPhone }`), null when disabled or the module has none. Never secrets.
+   */
+  state: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 export type PlatformModuleDto = z.infer<typeof PlatformModuleDtoSchema>;
 

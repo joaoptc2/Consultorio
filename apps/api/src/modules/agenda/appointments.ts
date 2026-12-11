@@ -81,6 +81,11 @@ export interface Actor {
 }
 export type AuditMeta = Pick<AuditEntry, 'tenantId' | 'actorType' | 'actorId' | 'ip'>;
 
+/** Patient action that did not come from the app (e.g. a WhatsApp template button). */
+export interface PatientActionOptions {
+  via?: 'whatsapp';
+}
+
 type CreateBody = z.output<typeof AgendaCreateAppointmentBodySchema>;
 type UpdateBody = z.output<typeof AgendaUpdateAppointmentBodySchema>;
 type CancelBody = z.output<typeof AgendaCancelBodySchema>;
@@ -749,7 +754,11 @@ export class AppointmentService {
     return toPatientDto(view, { now, patientCanReschedule: settings.patientCanReschedule });
   }
 
-  async confirm(tenantId: string, patient: Actor, id: string, audit: AuditMeta, now = new Date()): Promise<AgendaPatientAppointmentDto> {
+  /**
+   * Patient confirms her presence. `opts.via = 'whatsapp'`: the tap came from a WhatsApp template
+   * button — the chat gets a short acknowledgement that goes back through the conversation channel.
+   */
+  async confirm(tenantId: string, patient: Actor, id: string, audit: AuditMeta, now = new Date(), opts: PatientActionOptions = {}): Promise<AgendaPatientAppointmentDto> {
     const current = await this.patientView(tenantId, patient.id, id);
     const status = current.row.status as AgendaAppointmentStatus;
     if (status === 'confirmed') return this.patientDto(tenantId, current, now);
@@ -763,12 +772,37 @@ export class AppointmentService {
       await this.resolveOpenRequests(tx, tenantId, id, 'kept', patient.id, 'Paciente confirmou o horário.', now);
     });
     const view = await this.getView(tenantId, id);
-    await this.ctx.audit.log({ ...audit, action: 'agenda.appointment.confirm', entity: 'agenda_appointment', entityId: id, metadata: { startsAt: view.row.startsAt.toISOString() } });
+    await this.ctx.audit.log({
+      ...audit,
+      action: 'agenda.appointment.confirm',
+      entity: 'agenda_appointment',
+      entityId: id,
+      metadata: { startsAt: view.row.startsAt.toISOString(), ...(opts.via ? { via: opts.via } : {}) },
+    });
+    if (opts.via) {
+      const chat = this.ctx.services.get('chat');
+      if (chat && (await this.ctx.modules.isEnabled(tenantId, 'chat'))) {
+        const { timezone } = await tenantInfo(this.db, tenantId);
+        const body = `Presença confirmada: ${viewLabel(view)} — ${whenAndWhere(view.row.startsAt, timezone, view.location?.name ?? null)}. Obrigado!`;
+        // Acknowledgement of her own tap: no bell/push and no unread badge, but back on the external channel.
+        await this.safely('confirm chat', () =>
+          chat.postMessage(tenantId, { patientId: patient.id, body, senderType: 'system', notify: false, external: true, readByPatient: true }),
+        );
+      }
+    }
     await this.afterChange(view, 'confirmed');
     return this.patientDto(tenantId, view, now);
   }
 
-  async requestReschedule(tenantId: string, patient: Actor, id: string, body: RescheduleBody, audit: AuditMeta, now = new Date()): Promise<AgendaPatientAppointmentDto> {
+  async requestReschedule(
+    tenantId: string,
+    patient: Actor,
+    id: string,
+    body: RescheduleBody,
+    audit: AuditMeta,
+    now = new Date(),
+    opts: PatientActionOptions = {},
+  ): Promise<AgendaPatientAppointmentDto> {
     const settings = await this.settings(tenantId);
     if (!settings.patientCanReschedule) {
       throw new AppError(403, AGENDA_ERROR_CODES.rescheduleDisabled, 'A clínica não permite remarcar pelo app. Fale com a equipe.');
@@ -818,7 +852,7 @@ export class AppointmentService {
       action: 'agenda.reschedule.request',
       entity: 'agenda_appointment',
       entityId: id,
-      metadata: { requestId: requestId!, preferredPeriods: body.preferredPeriods ?? null },
+      metadata: { requestId: requestId!, preferredPeriods: body.preferredPeriods ?? null, ...(opts.via ? { via: opts.via } : {}) },
     });
 
     const { timezone } = await tenantInfo(this.db, tenantId);
@@ -847,8 +881,16 @@ export class AppointmentService {
         'A equipe vai responder por aqui.',
       ];
       // Echo of the patient's own request: no bell/push (the team was notified above) and no unread badge for her.
+      // From an external channel (WhatsApp button), the echo also goes back there.
       await this.safely('reschedule chat', () =>
-        chat.postMessage(tenantId, { patientId: patient.id, body: lines.join('\n'), senderType: 'system', notify: false, readByPatient: true }),
+        chat.postMessage(tenantId, {
+          patientId: patient.id,
+          body: lines.join('\n'),
+          senderType: 'system',
+          notify: false,
+          readByPatient: true,
+          ...(opts.via ? { external: true } : {}),
+        }),
       );
     }
     const payload: AgendaRescheduleSocketPayload = { requestId: requestId!, appointmentId: id, status: 'open' };
@@ -1155,6 +1197,18 @@ export class AppointmentService {
         this.ctx.logger.warn({ err, appointmentId: view.row.id }, 'agenda reminder: chat message failed');
       }
     }
+    // External channels (e.g. a WhatsApp template with “Confirmar presença” / “Preciso remarcar”).
+    await this.ctx.events.emit('agenda.reminder.sent', {
+      tenantId,
+      appointmentId: view.row.id,
+      patientId: patient.id,
+      startsAt: view.row.startsAt.toISOString(),
+      endsAt: view.row.endsAt.toISOString(),
+      locationName: view.location?.name ?? null,
+      needsConfirmation: pending,
+      manual: opts.senderId !== null,
+      chatMessageId,
+    });
     return { notified: result.userIds.length > 0, chatMessageId };
   }
 

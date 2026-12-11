@@ -14,7 +14,9 @@ import {
   type ChatConversationEvent,
   type ChatConversationFilter,
   type ChatConversationSummary,
+  type ChatDeliveryStatus,
   type ChatMessage,
+  type ChatMessageDelivery,
   type ChatMessageEvent,
   type ChatMessageKind,
   type ChatMessagePage,
@@ -37,12 +39,23 @@ import { type Db, isUniqueViolation, pgErrorConstraint } from '../../core/db/cli
 import { files, notifications, tenants, users } from '../../core/db/schema.js';
 import { AppError, Errors } from '../../core/http/errors.js';
 import type { ModuleContext } from '../../core/modules/types.js';
-import type { ChatPostMessageInput, ChatService } from '../../core/services/contracts.js';
-import { AppChannelAdapter, ChannelRegistry, type InboundChatMessage } from './channels.js';
+import type {
+  ChannelAdapter,
+  ChannelOutboundMessage,
+  ChannelSendResult,
+  ChatDeliveryErrorInput,
+  ChatDeliveryStatusInput,
+  ChatDeliveryStatusResult,
+  ChatInboundInput,
+  ChatInboundResult,
+  ChatPostMessageInput,
+  ChatService,
+} from '../../core/services/contracts.js';
+import { AppChannelAdapter, ChannelRegistry } from './channels.js';
 import { decodeCursor, encodeCursor, microsText, olderThan } from './cursor.js';
 import { businessHoursLabel, isWithinBusinessHours } from './hours.js';
 import { firstName, initials, journeySubtitle, previewOf, sanitizeBody, shortName, staffLabelForPatient } from './labels.js';
-import { type ChatConversationRow, chatConversations, chatMessageFiles, chatMessages } from './schema.js';
+import { type ChatConversationRow, type ChatDeliveryErrorRecord, chatConversations, chatMessageFiles, chatMessages } from './schema.js';
 
 /** Job queues of the module. */
 export const CHAT_JOBS = {
@@ -53,8 +66,36 @@ export const CHAT_JOBS = {
 } as const;
 
 export type ChatNotifyJob =
-  | { tenantId: string; kind: 'message'; messageId: string }
+  | {
+      tenantId: string;
+      kind: 'message';
+      messageId: string;
+      /** In-app bell + push for the patient (default true). */
+      app?: boolean;
+      /** External channel delivery when the message channel is not `app` (default true). */
+      external?: boolean;
+    }
   | { tenantId: string; kind: 'assigned'; conversationId: string; assigneeId: string; actorId: string };
+
+/**
+ * Order of delivery statuses: an update is applied only when it moves forward. `failed` is
+ * terminal; `skipped` (not sent externally) can still be superseded by a later real send.
+ */
+export const DELIVERY_STATUS_RANK: Record<ChatDeliveryStatus, number> = { queued: 0, skipped: 1, sent: 2, delivered: 3, read: 4, failed: 5 };
+
+const deliveryRankSql = (column: SQL | typeof chatMessages.deliveryStatus) =>
+  sql`(case ${column} when 'queued' then 0 when 'skipped' then 1 when 'sent' then 2 when 'delivered' then 3 when 'read' then 4 when 'failed' then 5 else -1 end)`;
+
+function deliveryErrorRecord(reason: string | null | undefined, error: ChatDeliveryErrorInput | null | undefined): ChatDeliveryErrorRecord | null {
+  const clip = (v: unknown, max: number): string | null => (v === null || v === undefined || v === '' ? null : String(v).slice(0, max));
+  const record: ChatDeliveryErrorRecord = {
+    reason: clip(reason, 64),
+    code: clip(error?.code, 32),
+    title: clip(error?.title, 200),
+    detail: clip(error?.detail, 500),
+  };
+  return Object.values(record).some((v) => v !== null) ? record : null;
+}
 
 export interface ChatAutoReplyJob {
   tenantId: string;
@@ -85,8 +126,12 @@ export interface CreateMessageInput {
   channel?: ChatChannel;
   externalId?: string | null;
   metadata?: Record<string, unknown>;
-  /** Enqueue notifications (in-app + push). Default true. */
+  /** Enqueue notifications (in-app + push) and the external delivery. Default true; `false` disables both. */
   deliver?: boolean;
+  /** With `deliver`, the in-app bell + push for the patient (default true). */
+  deliverApp?: boolean;
+  /** With `deliver`, the external channel delivery when `channel` ≠ `app` (default true). */
+  deliverExternal?: boolean;
   /** Mark the message as read by the patient (echo of her own action: no unread badge). */
   readByPatient?: boolean;
 }
@@ -105,6 +150,7 @@ interface PatientRow {
   name: string;
   email: string;
   phone: string | null;
+  phoneE164: string | null;
   status: string;
   avatarFileId: string | null;
 }
@@ -129,6 +175,19 @@ function iso(d: Date | null | undefined): string | null {
 
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (m) => `\\${m}`);
+}
+
+function deliveryDto(m: typeof chatMessages.$inferSelect): ChatMessageDelivery | null {
+  const status = m.deliveryStatus as ChatDeliveryStatus | null;
+  if (!status || !(status in DELIVERY_STATUS_RANK)) return null;
+  const err = m.deliveryError ?? null;
+  const hasError = !!err && (err.code != null || err.title != null || err.detail != null);
+  return {
+    status,
+    updatedAt: (m.deliveryUpdatedAt ?? m.createdAt).toISOString(),
+    reason: err?.reason ?? null,
+    error: hasError ? { code: err.code ?? null, title: err.title ?? null, detail: err.detail ?? null } : null,
+  };
 }
 
 /** Conversation awaits a staff reply: open, and the latest patient message is newer than the latest staff one. */
@@ -207,6 +266,7 @@ export class ChatServiceImpl implements ChatService {
         name: users.name,
         email: users.email,
         phone: users.phone,
+        phoneE164: users.phoneE164,
         status: users.status,
         avatarFileId: users.avatarFileId,
       })
@@ -335,6 +395,7 @@ export class ChatServiceImpl implements ChatService {
       clientId: m.clientId,
       createdAt: m.createdAt.toISOString(),
       deletedAt: iso(m.deletedAt),
+      delivery: deliveryDto(m),
     };
   }
 
@@ -378,6 +439,15 @@ export class ChatServiceImpl implements ChatService {
   // ------------------------------------------------------------------------------------------
   // Messages (write)
   // ------------------------------------------------------------------------------------------
+
+  private async findByExternalId(tenantId: string, channel: string, externalId: string): Promise<ChatMessage | null> {
+    const [row] = await this.db
+      .select({ id: chatMessages.id })
+      .from(chatMessages)
+      .where(and(eq(chatMessages.tenantId, tenantId), eq(chatMessages.channel, channel), eq(chatMessages.externalId, externalId)))
+      .limit(1);
+    return row ? this.getMessage(tenantId, row.id) : null;
+  }
 
   private async findByClientId(tenantId: string, conversationId: string, clientId: string): Promise<ChatMessage | null> {
     const [row] = await this.db
@@ -427,13 +497,19 @@ export class ChatServiceImpl implements ChatService {
     }
     if (senderType !== 'system' && !sender) throw Errors.validation('Remetente inválido.');
     const clientId = input.clientId ?? null;
+    const channel = input.channel ?? 'app';
+    const externalId = input.externalId ?? null;
     if (clientId) {
       const existing = await this.findByClientId(tenantId, conversation.id, clientId);
       if (existing) return { message: existing, created: false };
     }
+    if (externalId) {
+      // Provider retries (webhooks) carry the same message id.
+      const existing = await this.findByExternalId(tenantId, channel, externalId);
+      if (existing) return { message: existing, created: false };
+    }
     if (fileIds.length > 0) await this.assertAttachments(tenantId, conversation, sender, fileIds);
 
-    const channel = input.channel ?? 'app';
     const preview = previewOf(body, fileIds.length, CHAT_PREVIEW_MAX_LENGTH);
     let messageId: string;
     try {
@@ -448,7 +524,7 @@ export class ChatServiceImpl implements ChatService {
             body,
             kind: input.kind ?? 'message',
             channel,
-            externalId: input.externalId ?? null,
+            externalId,
             clientId,
             metadata: input.metadata ?? {},
           })
@@ -495,6 +571,10 @@ export class ChatServiceImpl implements ChatService {
           const existing = await this.findByClientId(tenantId, conversation.id, clientId);
           if (existing) return { message: existing, created: false };
         }
+        if (constraint.includes('external') && externalId) {
+          const existing = await this.findByExternalId(tenantId, channel, externalId);
+          if (existing) return { message: existing, created: false };
+        }
         if (constraint.includes('file')) {
           throw new AppError(409, 'ATTACHMENT_IN_USE', 'Este arquivo já foi enviado em outra mensagem.');
         }
@@ -512,7 +592,17 @@ export class ChatServiceImpl implements ChatService {
       senderType,
     });
     if (input.deliver !== false) {
-      await this.ctx.jobs.send<ChatNotifyJob>(CHAT_JOBS.notify, { tenantId, kind: 'message', messageId });
+      const app = input.deliverApp !== false;
+      const external = input.deliverExternal !== false && channel !== 'app' && senderType !== 'patient';
+      if (app || external) {
+        await this.ctx.jobs.send<ChatNotifyJob>(CHAT_JOBS.notify, {
+          tenantId,
+          kind: 'message',
+          messageId,
+          ...(app ? {} : { app: false }),
+          ...(external || senderType === 'patient' ? {} : { external: false }),
+        });
+      }
     }
     if (senderType === 'patient') {
       await this.ctx.jobs.send<ChatAutoReplyJob>(
@@ -524,15 +614,17 @@ export class ChatServiceImpl implements ChatService {
     return { message, created: true };
   }
 
-  /** Message from the patient (app channel, or an inbound channel adapter). */
-  async receiveInbound(
-    input: InboundChatMessage & { clientId?: string | null; channel?: ChatChannel },
+  /** Message from the patient (app channel via `POST /me/messages`, or an external channel adapter). */
+  async receivePatientMessage(
+    tenantId: string,
+    input: Omit<ChatInboundInput, 'channel'> & { channel?: ChatChannel },
   ): Promise<CreatedMessage & { conversation: ChatConversationRow }> {
-    const patient = await this.findPatient(input.tenantId, input.patientId);
+    const patient = await this.findPatient(tenantId, input.patientId);
     if (!patient) throw Errors.notFound('Paciente não encontrado.');
-    const conversation = await this.ensureConversation(input.tenantId, patient.id);
+    if (patient.status === 'disabled') throw new AppError(409, 'PATIENT_DISABLED', 'Este paciente está desativado.');
+    const conversation = await this.ensureConversation(tenantId, patient.id);
     const result = await this.createMessage({
-      tenantId: input.tenantId,
+      tenantId,
       conversation,
       senderType: 'patient',
       sender: { id: patient.id, name: patient.name, role: 'patient', jobTitle: null, avatarFileId: patient.avatarFileId },
@@ -545,12 +637,22 @@ export class ChatServiceImpl implements ChatService {
     return { ...result, conversation };
   }
 
-  /** Staff reply in a conversation. */
+  /** Cross-module entry of an external channel (`ChatService.receiveInbound`). */
+  async receiveInbound(tenantId: string, input: ChatInboundInput): Promise<ChatInboundResult> {
+    if (!(await this.ctx.modules.isEnabled(tenantId, 'chat'))) throw Errors.moduleDisabled();
+    const { message, created, conversation } = await this.receivePatientMessage(tenantId, input);
+    return { conversationId: conversation.id, messageId: message.id, created };
+  }
+
+  /**
+   * Staff reply in a conversation. `via: 'app'` keeps it in the app (bell + push) even when the
+   * conversation came from an external channel; `auto` (default) follows the conversation channel.
+   */
   async sendStaffMessage(
     tenantId: string,
     conversation: ChatConversationRow,
     sender: SenderUser,
-    input: { body: string; fileIds?: readonly string[]; clientId?: string | null },
+    input: { body: string; fileIds?: readonly string[]; clientId?: string | null; via?: 'auto' | 'app' },
   ): Promise<CreatedMessage> {
     const patient = await this.findPatient(tenantId, conversation.patientId);
     if (!patient) throw Errors.notFound('Paciente não encontrado.');
@@ -563,7 +665,7 @@ export class ChatServiceImpl implements ChatService {
       body: input.body,
       fileIds: input.fileIds ?? [],
       clientId: input.clientId ?? null,
-      channel: conversation.channel as ChatChannel,
+      channel: input.via === 'app' ? 'app' : (conversation.channel as ChatChannel),
     });
   }
 
@@ -669,6 +771,16 @@ export class ChatServiceImpl implements ChatService {
       };
       this.ctx.realtime.toUser(tenantId, conversation.patientId, CHAT_SOCKET_EVENTS.read, event);
       this.ctx.realtime.toStaff(tenantId, CHAT_SOCKET_EVENTS.read, event);
+      if (reader.type === 'staff') {
+        // e.g. the whatsapp module marks the patient's messages as read on WhatsApp (blue ticks).
+        await this.ctx.events.emit('chat.conversation.read', {
+          tenantId,
+          conversationId: conversation.id,
+          patientId: conversation.patientId,
+          readBy: reader.userId,
+          at: readAt.toISOString(),
+        });
+      }
     }
     await this.markChatNotificationsRead(tenantId, reader.userId, conversation.id);
     return { readAt, changed };
@@ -1003,21 +1115,52 @@ export class ChatServiceImpl implements ChatService {
 
     if (patient.status === 'disabled') return;
     const team = await this.team(tenantId);
-    const adapter = this.channels.resolve(row.c.channel);
-    const result = await adapter.send({
+    const outbound: ChannelOutboundMessage = {
       tenantId,
       conversationId: row.c.id,
-      patient: { id: patient.id, name: patient.name, phone: patient.phone },
+      patient: { id: patient.id, name: patient.name, phone: patient.phone, phoneE164: patient.phoneE164 },
       message,
       title: message.senderType === 'staff' ? message.senderLabel : team.name,
       preview,
       readByPatient: row.patientRead,
-    });
-    if (result.externalId) {
-      await this.db
-        .update(chatMessages)
-        .set({ externalId: result.externalId })
-        .where(and(eq(chatMessages.tenantId, tenantId), eq(chatMessages.id, message.id)));
+    };
+
+    // 1. External channel (once per message: a retry of this job finds the recorded status).
+    let suppressApp = false;
+    if (job.external !== false && row.m.channel !== 'app' && row.m.deliveryStatus === null) {
+      const result = await this.sendExternal(row.m.channel, outbound);
+      suppressApp = result.suppressAppNotification === true;
+      const status = result.status ?? (result.externalId ? 'sent' : null);
+      if (status) {
+        await this.setDeliveryStatus(tenantId, {
+          channel: row.m.channel as ChatChannel,
+          messageId: message.id,
+          externalId: result.externalId ?? null,
+          status,
+          reason: result.reason ?? null,
+          error: result.error ?? null,
+        });
+      } else if (result.externalId) {
+        await this.db
+          .update(chatMessages)
+          .set({ externalId: result.externalId })
+          .where(and(eq(chatMessages.tenantId, tenantId), eq(chatMessages.id, message.id)));
+      }
+    }
+
+    // 2. The app, always (bell + push; skipped when the patient already read it). Throws → job retry.
+    if (job.app !== false && !suppressApp) await this.channels.app.send(outbound);
+  }
+
+  /** Calls the external adapter of `channel`; adapter errors become a `failed` delivery (never thrown). */
+  private async sendExternal(channel: string, outbound: ChannelOutboundMessage): Promise<ChannelSendResult> {
+    const adapter = this.channels.external(channel);
+    if (!adapter) return { status: 'skipped', reason: 'no_adapter' };
+    try {
+      return await adapter.send(outbound);
+    } catch (err) {
+      this.ctx.logger.error({ err, channel, messageId: outbound.message.id }, 'chat: external channel adapter failed');
+      return { status: 'failed', reason: 'adapter_error', error: { title: 'Falha ao enviar pelo canal externo.' } };
     }
   }
 
@@ -1060,7 +1203,10 @@ export class ChatServiceImpl implements ChatService {
       body,
       kind: 'auto_reply',
       metadata: { kind: 'auto_reply', replyTo: job.messageId },
-      deliver: false,
+      // No bell/push in the app (the patient just wrote), but a patient writing from WhatsApp must
+      // get the answer there: deliver through the conversation's external channel only.
+      channel: conversation.channel as ChatChannel,
+      deliverApp: false,
     });
     return message;
   }
@@ -1082,17 +1228,75 @@ export class ChatServiceImpl implements ChatService {
       throw Errors.validation('Tipo de remetente inválido.');
     }
     const conversation = await this.ensureConversation(tenantId, patient.id);
+    const notify = input.notify !== false;
+    const external = input.external ?? notify;
     const { message } = await this.createMessage({
       tenantId,
       conversation,
       senderType: input.senderType,
       sender,
       body: input.body,
-      channel: conversation.channel as ChatChannel,
-      deliver: input.notify !== false,
+      // A message that does not go out through the external channel is an app message.
+      channel: external ? (conversation.channel as ChatChannel) : 'app',
+      deliverApp: notify,
+      deliverExternal: external,
       readByPatient: input.readByPatient === true,
     });
     return { conversationId: conversation.id, messageId: message.id };
+  }
+
+  registerChannel(adapter: ChannelAdapter): void {
+    this.channels.register(adapter);
+  }
+
+  async setDeliveryStatus(tenantId: string, input: ChatDeliveryStatusInput): Promise<ChatDeliveryStatusResult | null> {
+    if (input.channel === 'app' || !(CHAT_CHANNELS as readonly string[]).includes(input.channel)) {
+      throw Errors.validation('Canal de entrega inválido.');
+    }
+    if (!(input.status in DELIVERY_STATUS_RANK)) throw Errors.validation('Status de entrega inválido.');
+    const messageId = input.messageId ?? null;
+    const externalId = input.externalId ? String(input.externalId).slice(0, 256) : null;
+    if (!messageId && !externalId) throw Errors.validation('Informe a mensagem (messageId ou externalId).');
+    const at = input.at ? new Date(input.at) : new Date();
+    const when = Number.isNaN(at.getTime()) ? new Date() : at;
+
+    const target = messageId
+      ? and(eq(chatMessages.tenantId, tenantId), eq(chatMessages.id, messageId))
+      : and(eq(chatMessages.tenantId, tenantId), eq(chatMessages.channel, input.channel), eq(chatMessages.externalId, externalId!));
+    const [current] = await this.db
+      .select({ id: chatMessages.id, conversationId: chatMessages.conversationId, senderType: chatMessages.senderType, status: chatMessages.deliveryStatus })
+      .from(chatMessages)
+      .where(target!)
+      .limit(1);
+    if (!current || current.senderType === 'patient') return null;
+
+    const patch: PgUpdateSetSource<typeof chatMessages> = {
+      deliveryStatus: input.status,
+      deliveryUpdatedAt: when,
+      deliveryError: deliveryErrorRecord(input.reason, input.error),
+      channel: input.channel,
+    };
+    if (messageId && externalId) patch.externalId = externalId;
+    let updated: { id: string }[];
+    try {
+      updated = await this.db
+        .update(chatMessages)
+        .set(patch)
+        .where(and(eq(chatMessages.tenantId, tenantId), eq(chatMessages.id, current.id), sql`${deliveryRankSql(chatMessages.deliveryStatus)} < ${DELIVERY_STATUS_RANK[input.status]}`))
+        .returning({ id: chatMessages.id });
+    } catch (err) {
+      if (isUniqueViolation(err)) throw new AppError(409, 'EXTERNAL_ID_IN_USE', 'Este identificador externo já pertence a outra mensagem.');
+      throw err;
+    }
+    if (updated.length === 0) {
+      return { messageId: current.id, conversationId: current.conversationId, status: (current.status ?? input.status) as ChatDeliveryStatus, changed: false };
+    }
+    const message = await this.getMessage(tenantId, current.id);
+    const conversation = await this.findConversation(tenantId, current.conversationId);
+    if (message && conversation) {
+      await this.broadcast(CHAT_SOCKET_EVENTS.messageUpdated, tenantId, conversation.id, conversation.patientId, message);
+    }
+    return { messageId: current.id, conversationId: current.conversationId, status: input.status, changed: true };
   }
 
   async getUnreadForPatient(tenantId: string, patientId: string): Promise<number> {

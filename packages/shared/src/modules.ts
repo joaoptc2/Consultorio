@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** Every module that exists in the codebase. To add a module see docs/MODULES.md ("Como criar um módulo novo"). */
-export const MODULE_KEYS = ['journey', 'chat', 'agenda'] as const;
+export const MODULE_KEYS = ['journey', 'chat', 'agenda', 'whatsapp'] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 
 export const ModuleKeySchema = z.enum(MODULE_KEYS);
@@ -32,6 +32,12 @@ export const MODULE_CATALOG: Record<ModuleKey, ModuleCatalogEntry> = {
     description:
       'Agenda de cirurgias, consultas e retornos por profissional, com confirmação pelo paciente e sincronização com o Google Agenda.',
     dependsOn: [],
+  },
+  whatsapp: {
+    name: 'WhatsApp',
+    description:
+      'WhatsApp oficial (Cloud API da Meta) com o número da própria clínica: conversas do chat pelo WhatsApp, lembretes por modelos aprovados e consentimento registrado.',
+    dependsOn: ['chat'],
   },
 };
 

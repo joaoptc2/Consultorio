@@ -47,7 +47,8 @@ Todos os logins estão em [Logins de demonstração](#logins-de-demonstração).
 - **Modular** — módulos ligados/desligados por clínica pelo operador da plataforma:
   - `journey` — Jornada do paciente (caso cirúrgico, etapas, orientações, exames);
   - `chat` — Mensagens em tempo real entre paciente e equipe;
-  - `agenda` — Agenda cirúrgica com sincronização bidirecional com o Google Agenda.
+  - `agenda` — Agenda cirúrgica com sincronização bidirecional com o Google Agenda;
+  - `whatsapp` — WhatsApp oficial (Cloud API da Meta) com o número da própria clínica.
 - **PWA instalável** — Android (Chrome → *Instalar app*) e iOS (Safari → *Compartilhar →
   Adicionar à Tela de Início*), com notificações push (Web Push/VAPID).
 - **LGPD** — termos e política de privacidade versionados por clínica, com registro de cada
@@ -63,7 +64,8 @@ Todos os logins estão em [Logins de demonstração](#logins-de-demonstração).
 
 - **Clínicas por domínio**: a clínica é descoberta pelo `Host` da requisição; uma clínica suspensa
   deixa de abrir o app e o login.
-- **Acesso**: a equipe cadastra o paciente e envia o convite (link, e-mail ou WhatsApp via `wa.me`);
+- **Acesso**: a equipe cadastra o paciente e envia o convite (link, e-mail, WhatsApp via `wa.me` ou,
+  com o módulo `whatsapp`, pelo modelo oficial);
   o paciente cria a senha e aceita os termos. Recuperação de senha, troca de senha, sessões com
   renovação e bloqueio após tentativas erradas.
 - **Painel da equipe**: Painel com indicadores dos módulos, Pacientes (ficha com abas dos
@@ -91,8 +93,8 @@ Todos os logins estão em [Logins de demonstração](#logins-de-demonstração).
 - Caixa de entrada da equipe em três colunas: filtros, respostas rápidas, “Encaminhar ao médico”
   e o resumo do paciente ao lado da conversa.
 - Horário de atendimento com resposta automática fora do expediente e aviso de WhatsApp opcional.
-- Indicador “Mensagens sem resposta”. O canal WhatsApp oficial pode entrar depois como módulo
-  (`ChannelAdapter`).
+- Indicador “Mensagens sem resposta”. Com o módulo `whatsapp`, a mesma conversa recebe e responde
+  pelo WhatsApp (canal externo via `ChannelAdapter`).
 
 ### Agenda cirúrgica (`agenda`)
 
@@ -103,6 +105,27 @@ Todos os logins estão em [Logins de demonstração](#logins-de-demonstração).
 - **Google Agenda nos dois sentidos**: cada profissional ou a clínica conecta uma conta; os
   agendamentos vão para o Google e compromissos de lá bloqueiam o horário aqui. Por padrão o Google
   recebe só o tipo do compromisso, sem nome de paciente ([detalhes](docs/GOOGLE-CALENDAR.md)).
+
+### WhatsApp oficial (`whatsapp`)
+
+- Cloud API da Meta com o **número da própria clínica**, no modo manual: a clínica cria o app na
+  Meta e cola WABA ID, Phone Number ID, token permanente e App Secret no painel (guardados
+  criptografados). Passo a passo para o operador em [`docs/WHATSAPP.md`](docs/WHATSAPP.md).
+- Mensagens da paciente pelo WhatsApp caem na conversa do chat (com fotos, áudios e documentos);
+  a equipe responde dali dentro da janela de 24 h, com tiques de entrega e leitura.
+- Lembretes da agenda (e, se ligado, das orientações da jornada) por modelos aprovados, com botões
+  “Confirmar presença” / “Preciso remarcar”; convite do app pelo WhatsApp (opcional).
+- Consentimento registrado (LGPD): na Conta da paciente, no bloco da tela Início, no convite ou pela
+  equipe (verbal/papel, com observação); “PARAR” sai na hora.
+- Faixa na conversa com a janela de 24 h (“Janela do WhatsApp aberta até 14:32” / “Fora da janela
+  de 24h”) e **Enviar modelo** com a prévia exata do texto; na agenda, **Enviar lembrete pelo
+  WhatsApp** (sem autorização, continua o link `wa.me`).
+- Números não identificados vão para a fila **A identificar**: a equipe vincula a uma paciente (com
+  sugestões pelo telefone) ou cadastra uma nova já preenchida, e as mensagens entram no chat.
+- Página de configurações com credenciais, webhook, modelos (criar/sincronizar na Meta), passo a
+  passo e as regras da clínica; o painel da plataforma mostra se a clínica conectou.
+- Na demonstração a Fadel Clinic tem uma conta de teste (sem Meta), com simulador de mensagens
+  recebidas, e as conversas da Carla e da Juliana estão no WhatsApp.
 
 ---
 
@@ -129,6 +152,18 @@ Dados de demonstração (`pnpm db:seed`), build de produção.
 | Editor de aparência | Módulos da clínica | Outra clínica (Aurora) |
 |---|---|---|
 | <img src="docs/screenshots/final/plataforma-aparencia.png" width="340" alt="Editor de aparência"> | <img src="docs/screenshots/final/plataforma-modulos.png" width="340" alt="Módulos da clínica"> | <img src="docs/screenshots/final/aurora-inicio.png" width="160" alt="Início na Clínica Aurora"> |
+
+**WhatsApp oficial** — Fadel Clinic com a conta de demonstração ([mais telas](docs/screenshots/whatsapp/))
+
+| Conversa pelo WhatsApp | Janela fechada | Enviar modelo |
+|---|---|---|
+| <img src="docs/screenshots/whatsapp/staff-chat-whatsapp.png" width="300" alt="Conversa pelo WhatsApp no painel"> | <img src="docs/screenshots/whatsapp/staff-chat-window-closed.png" width="300" alt="Janela de 24 horas fechada"> | <img src="docs/screenshots/whatsapp/staff-template-dialog.png" width="300" alt="Diálogo de envio de modelo"> |
+| **Configurações** | **A identificar** | **Lembrete na agenda** |
+| <img src="docs/screenshots/whatsapp/staff-settings-whatsapp.png" width="300" alt="Configurações do WhatsApp"> | <img src="docs/screenshots/whatsapp/staff-unmatched.png" width="300" alt="Fila de números não identificados"> | <img src="docs/screenshots/whatsapp/staff-agenda-reminder.png" width="300" alt="Lembrete pelo WhatsApp na agenda"> |
+
+| Início (paciente) | Conta (paciente) | Convite | Mensagens (paciente) |
+|---|---|---|---|
+| <img src="docs/screenshots/whatsapp/patient-home-whatsapp.png" width="160" alt="Bloco do WhatsApp na Início"> | <img src="docs/screenshots/whatsapp/patient-account-whatsapp-on.png" width="160" alt="WhatsApp ativado na Conta"> | <img src="docs/screenshots/whatsapp/patient-invite-whatsapp.png" width="160" alt="Autorização no convite"> | <img src="docs/screenshots/whatsapp/patient-chat-whatsapp.png" width="160" alt="Mensagens da paciente com WhatsApp"> |
 
 ---
 
@@ -330,7 +365,9 @@ de problemas — em [`docs/DEPLOY-HOSTINGER.md`](docs/DEPLOY-HOSTINGER.md).
 | [`docs/WHITELABEL.md`](docs/WHITELABEL.md) | Guia do operador: criar clínica, domínio, aparência, ícone, módulos |
 | [`docs/DEPLOY-HOSTINGER.md`](docs/DEPLOY-HOSTINGER.md) | Implantação em VPS Hostinger, passo a passo |
 | [`docs/GOOGLE-CALENDAR.md`](docs/GOOGLE-CALENDAR.md) | Detalhes da sincronização com o Google Agenda |
-| [`docs/modules/`](docs/modules/) | O que cada módulo implementou: [`journey`](docs/modules/journey.md), [`chat`](docs/modules/chat.md), [`agenda`](docs/modules/agenda.md) |
+| [`docs/modules/`](docs/modules/) | O que cada módulo implementou: [`journey`](docs/modules/journey.md), [`chat`](docs/modules/chat.md), [`agenda`](docs/modules/agenda.md), [`whatsapp`](docs/modules/whatsapp.md) |
+| [`docs/WHATSAPP.md`](docs/WHATSAPP.md) | Guia do operador para ligar o WhatsApp oficial de uma clínica (modo manual) |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Registro de decisões técnicas |
 | [`docs/prototype/`](docs/prototype/) | Protótipo visual das telas |
 | [`docs/screenshots/final/`](docs/screenshots/final/) | Telas do sistema pronto (as da seção [Telas](#telas)) |
+| [`docs/screenshots/whatsapp/`](docs/screenshots/whatsapp/) | Telas do módulo WhatsApp (equipe, paciente, plataforma) |

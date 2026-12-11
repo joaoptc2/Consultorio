@@ -1,7 +1,8 @@
 /**
  * Detail panel of the staff agenda (prototype 6, right column): kind, patient, Quando,
  * Profissional, Procedimento, Status (+ journey context) and the actions — WhatsApp reminder
- * (wa.me), app reminder (chat on), the `patient.actions` slot ("Abrir conversa"), Remarcar and
+ * (slot `agenda.appointment.reminder`, e.g. an approved template through the clinic's number, with
+ * the wa.me link as fallback), app reminder (chat on), the `patient.actions` slot ("Abrir conversa"), Remarcar and
  * Cancelar. The list item renders instantly; the audited detail fills reminders and journey.
  */
 import type { AgendaAppointmentDetail, AgendaAppointmentDto } from '@jornada/shared';
@@ -105,6 +106,26 @@ export function AppointmentDetailPanel({ appointmentId, item, onClose, onEdit, o
   const whatsappUrl = detail?.reminder.whatsappUrl;
   const safeWhatsapp = isSafeWhatsappUrl(whatsappUrl) ? whatsappUrl : null;
   const lastReminderAt = detail?.lastReminderAt ?? appointment.lastReminderAt;
+
+  // wa.me reminder (staff's own WhatsApp): used as is, or as the fallback of the reminder slot.
+  const manualReminder = safeWhatsapp ? (
+    <a
+      href={safeWhatsapp}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={panelPrimaryButtonClasses}
+      onClick={() => remind.mutate({ id: appointment.id, via: 'whatsapp' })}
+    >
+      {t('agenda.detail.whatsapp')}
+    </a>
+  ) : (
+    <>
+      <button type="button" className={panelPrimaryButtonClasses} disabled>
+        {t('agenda.detail.whatsapp')}
+      </button>
+      <p className="-mt-1 text-[0.8125rem] text-text-muted">{t('agenda.detail.whatsappNoPhone')}</p>
+    </>
+  );
 
   const sendApp = () =>
     remind.mutate(
@@ -242,24 +263,20 @@ export function AppointmentDetailPanel({ appointmentId, item, onClose, onEdit, o
         <div className="mt-4 flex flex-col gap-[0.5625rem] border-t border-border pt-3.5 empty:hidden [&_a]:w-full [&_button]:w-full">
           {appointment.patient && active ? (
             detail ? (
-              safeWhatsapp ? (
-                <a
-                  href={safeWhatsapp}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={panelPrimaryButtonClasses}
-                  onClick={() => remind.mutate({ id: appointment.id, via: 'whatsapp' })}
-                >
-                  {t('agenda.detail.whatsapp')}
-                </a>
-              ) : (
-                <>
-                  <button type="button" className={panelPrimaryButtonClasses} disabled>
-                    {t('agenda.detail.whatsapp')}
-                  </button>
-                  <p className="-mt-1 text-[0.8125rem] text-text-muted">{t('agenda.detail.whatsappNoPhone')}</p>
-                </>
-              )
+              // A module may send the reminder itself (e.g. WhatsApp template through the clinic's
+              // number); the wa.me link below stays as the fallback.
+              <Slot
+                name="agenda.appointment.reminder"
+                props={{
+                  appointmentId: appointment.id,
+                  patientId: appointment.patient.id,
+                  patientName: appointment.patient.name,
+                  whatsappUrl: safeWhatsapp,
+                  fallback: manualReminder,
+                  onReminded: () => remind.mutate({ id: appointment.id, via: 'whatsapp' }),
+                }}
+                fallback={manualReminder}
+              />
             ) : (
               <Skeleton className="h-11 w-full rounded-control" />
             )

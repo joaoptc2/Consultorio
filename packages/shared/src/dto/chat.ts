@@ -177,6 +177,32 @@ export const ChatAttachmentSchema = z.object({
 });
 export type ChatAttachment = z.infer<typeof ChatAttachmentSchema>;
 
+/**
+ * Delivery of a message through an external channel (WhatsApp), reported by the channel adapter.
+ * `queued` → `sent` → `delivered` → `read` (only advances); `failed` is terminal; `skipped` = not
+ * sent through the external channel (e.g. outside the 24h window) — the message is still in the app.
+ */
+export const CHAT_DELIVERY_STATUSES = ['queued', 'sent', 'delivered', 'read', 'failed', 'skipped'] as const;
+export const ChatDeliveryStatusSchema = z.enum(CHAT_DELIVERY_STATUSES);
+export type ChatDeliveryStatus = z.infer<typeof ChatDeliveryStatusSchema>;
+
+export const ChatDeliveryErrorSchema = z.object({
+  /** Provider error code (e.g. WhatsApp `131047`), as text. */
+  code: z.string().nullable(),
+  title: z.string().nullable(),
+  detail: z.string().nullable(),
+});
+export type ChatDeliveryError = z.infer<typeof ChatDeliveryErrorSchema>;
+
+export const ChatMessageDeliverySchema = z.object({
+  status: ChatDeliveryStatusSchema,
+  updatedAt: IsoDateTime,
+  /** Why it was skipped/failed (`window_closed`, `not_connected`, `no_adapter`, `adapter_error`…), when known. */
+  reason: z.string().nullable(),
+  error: ChatDeliveryErrorSchema.nullable(),
+});
+export type ChatMessageDelivery = z.infer<typeof ChatMessageDeliverySchema>;
+
 export const ChatMessageSchema = z.object({
   id: z.uuid(),
   conversationId: z.uuid(),
@@ -199,6 +225,11 @@ export const ChatMessageSchema = z.object({
   clientId: z.string().nullable(),
   createdAt: IsoDateTime,
   deletedAt: IsoDateTime.nullable(),
+  /**
+   * External-channel delivery (`channel` ≠ `app`): ticks in the staff UI. Null when the message did
+   * not go through an external channel (always set by the API; optional for older clients/fixtures).
+   */
+  delivery: ChatMessageDeliverySchema.nullable().optional(),
 });
 export type ChatMessage = z.infer<typeof ChatMessageSchema>;
 
@@ -230,6 +261,12 @@ export const ChatSendMessageBodySchema = z
       .max(64)
       .regex(/^[A-Za-z0-9_-]+$/, 'Identificador inválido')
       .optional(),
+    /**
+     * Staff only: `auto` (default) delivers through the conversation channel (WhatsApp included);
+     * `app` keeps the reply in the app (bell + push only), even in a WhatsApp conversation.
+     * Ignored for patient messages.
+     */
+    via: z.enum(['auto', 'app']).default('auto'),
   })
   .superRefine((v, ctx) => {
     const text = v.body.trim();

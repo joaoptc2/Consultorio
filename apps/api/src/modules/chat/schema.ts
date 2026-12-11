@@ -91,8 +91,17 @@ export const chatMessages = pgTable(
     kind: text('kind').notNull().default('message'),
     /** `app` (future: `whatsapp`). */
     channel: text('channel').notNull().default('app'),
-    /** Id of the message in the external channel (WhatsApp), when any. */
+    /** Id of the message in the external channel (WhatsApp `wamid`), when any. Unique per tenant + channel. */
     externalId: text('external_id'),
+    /**
+     * Delivery through the external channel (`channel` ≠ `app`), reported by its adapter:
+     * `queued` | `sent` | `delivered` | `read` | `failed` | `skipped`. Null = no external delivery.
+     * Only advances (`ChatServiceImpl.setDeliveryStatus`); `failed` is terminal.
+     */
+    deliveryStatus: text('delivery_status'),
+    deliveryUpdatedAt: ts('delivery_updated_at'),
+    /** `{ reason?, code?, title?, detail? }` of a `skipped` / `failed` delivery (no message content). */
+    deliveryError: jsonb('delivery_error').$type<ChatDeliveryErrorRecord>(),
     /** Client-generated id for idempotent sends (unique per conversation). */
     clientId: text('client_id'),
     metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
@@ -108,6 +117,13 @@ export const chatMessages = pgTable(
     uniqueIndex('chat_messages_conversation_client_uq')
       .on(t.conversationId, t.clientId)
       .where(sql`${t.clientId} is not null`),
+    uniqueIndex('chat_messages_tenant_channel_external_uq')
+      .on(t.tenantId, t.channel, t.externalId)
+      .where(sql`${t.externalId} is not null`),
+    check(
+      'chat_messages_delivery_status_ck',
+      sql`${t.deliveryStatus} is null or ${t.deliveryStatus} in ('queued', 'sent', 'delivered', 'read', 'failed', 'skipped')`,
+    ),
     check('chat_messages_sender_type_ck', sql`${t.senderType} in ('patient', 'staff', 'system')`),
     check('chat_messages_body_len_ck', sql`char_length(${t.body}) <= 4000`),
   ],
@@ -155,6 +171,14 @@ export const chatQuickReplies = pgTable(
   },
   (t) => [index('chat_quick_replies_tenant_idx').on(t.tenantId, t.order)],
 );
+
+/** Stored in `chat_messages.delivery_error`. */
+export interface ChatDeliveryErrorRecord {
+  reason?: string | null;
+  code?: string | null;
+  title?: string | null;
+  detail?: string | null;
+}
 
 export type ChatConversationRow = typeof chatConversations.$inferSelect;
 export type ChatMessageRow = typeof chatMessages.$inferSelect;

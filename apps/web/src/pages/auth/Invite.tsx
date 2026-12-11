@@ -1,11 +1,12 @@
-import type { InviteView, MeResponse } from '@jornada/shared';
+import type { InviteView, MeResponse, ModuleKey } from '@jornada/shared';
 import { useQuery } from '@tanstack/react-query';
 import { LinkIcon } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useCallback, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, endpoints, errorMessage, isApiError } from '@/core/api';
 import { homePathForRole, useAuth } from '@/core/auth';
 import { useT } from '@/core/i18n';
+import { Slot } from '@/core/modules';
 import { firstName, formatDateTime } from '@/core/lib/format';
 import { useTimezone } from '@/core/tenant';
 import { Button, Checkbox, EmptyState, Input, Notice, PageSpinner, PasswordInput, buttonClasses } from '@/core/ui';
@@ -33,6 +34,16 @@ export default function InvitePage() {
   const [errors, setErrors] = useState<{ password?: string; confirm?: string; terms?: string }>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Optional module fields (slot `auth.invite.fields`, e.g. WhatsApp opt-in), by module key.
+  const [extensions, setExtensions] = useState<Record<string, unknown>>({});
+  const setExtension = useCallback((moduleKey: ModuleKey, value: unknown) => {
+    setExtensions((current) => {
+      const next = { ...current };
+      if (value === undefined) delete next[moduleKey];
+      else next[moduleKey] = value;
+      return next;
+    });
+  }, []);
 
   if (token.length >= 10 && invite.isPending) return <PageSpinner />;
 
@@ -68,6 +79,7 @@ export default function InvitePage() {
         password,
         // The versions shown on this page: a newer one published meanwhile answers 409.
         ...(view.requiresConsent ? { acceptTerms: true, documents: view.documents } : {}),
+        ...(Object.keys(extensions).length > 0 ? { extensions } : {}),
       });
       setSession(me);
       navigate(homePathForRole(me.user.role), { replace: true });
@@ -133,6 +145,10 @@ export default function InvitePage() {
             size="lg"
           />
         ) : null}
+        <Slot
+          name="auth.invite.fields"
+          props={{ role: view.role, phoneE164: view.phoneE164 ?? null, values: extensions, setValue: setExtension, disabled: submitting }}
+        />
         <Button type="submit" size="lg" fullWidth loading={submitting}>
           {t('auth.invite.submit')}
         </Button>

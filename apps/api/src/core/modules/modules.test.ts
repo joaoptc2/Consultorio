@@ -49,7 +49,7 @@ describe('ModuleRegistry', () => {
   it('the real module list is valid', async () => {
     const { apiModules } = await import('../../modules/index.js');
     const registry = new ModuleRegistry(apiModules);
-    expect([...registry.keys].sort()).toEqual(['agenda', 'chat', 'journey']);
+    expect([...registry.keys].sort()).toEqual(['agenda', 'chat', 'journey', 'whatsapp']);
   });
 });
 

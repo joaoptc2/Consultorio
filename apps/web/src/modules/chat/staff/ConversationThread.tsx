@@ -1,4 +1,5 @@
 import type { ChatConversationDetail, ChatMessage, ChatPublicSettings } from '@jornada/shared';
+import { isModuleKey } from '@jornada/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArchiveRestore, ArrowUpRight, ChevronLeft, Lock, type LucideIcon, MessagesSquare, MoreHorizontal, PanelRight, UserRoundCheck } from 'lucide-react';
 import * as RadixMenu from '@radix-ui/react-dropdown-menu';
@@ -8,9 +9,9 @@ import { errorMessage } from '@/core/api';
 import { useAuth, useCurrentUser } from '@/core/auth';
 import { useT } from '@/core/i18n';
 import { cn } from '@/core/lib/cn';
-import { useModuleSettings } from '@/core/modules';
+import { Slot, useModuleEnabled, useModuleSettings } from '@/core/modules';
 import { useTimezone } from '@/core/tenant';
-import { Button, ConfirmDialog, EmptyState, useToast } from '@/core/ui';
+import { Button, ConfirmDialog, EmptyState, Switch, useToast } from '@/core/ui';
 import { chatKeys, staffConversationPath } from '../api';
 import { Composer, type ComposerHandle } from '../components/Composer';
 import { MessageList, TypingIndicator } from '../components/MessageList';
@@ -96,6 +97,13 @@ export function ConversationThread({ conversation, variant, backTo, onShowPatien
   const quickReplies = useQuickReplies(can('chat.reply'));
   const [toDelete, setToDelete] = useState<ChatMessage | null>(null);
   const [assignOpen, setAssignOpen] = useState(false);
+  // “Responder só pelo app” (external-channel conversations), per conversation, not persisted.
+  const [appOnlyFor, setAppOnlyFor] = useState<string | null>(null);
+  // The app-only switch only makes sense while the channel's module is on (otherwise every reply
+  // already stays in the app).
+  const channelModuleOn = useModuleEnabled(isModuleKey(conversation.channel) ? conversation.channel : 'chat');
+  const externalChannel = conversation.channel !== 'app' && channelModuleOn;
+  const appOnly = externalChannel && appOnlyFor === conversation.id;
 
   const refetchThread = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: source.messagesKey });
@@ -274,6 +282,25 @@ export function ConversationThread({ conversation, variant, backTo, onShowPatien
       ) : null}
 
       {canReply ? (
+        <Slot
+          name="chat.thread.banner"
+          props={{ conversation, patient: conversation.patient, appOnly }}
+          wrap={(node) => <div className="shrink-0 border-t border-border bg-surface px-4 pt-3 empty:hidden sm:px-5">{node}</div>}
+        />
+      ) : null}
+
+      {canReply && externalChannel && !patientDisabled ? (
+        <div className="shrink-0 border-t border-border bg-surface px-4 py-2 sm:px-5">
+          <Switch
+            checked={appOnly}
+            onCheckedChange={(checked) => setAppOnlyFor(checked ? conversation.id : null)}
+            label={t('chat.composer.appOnly')}
+            description={t('chat.composer.appOnlyHint', { channel: t(`chat.channel.${conversation.channel}`) })}
+          />
+        </div>
+      ) : null}
+
+      {canReply ? (
         <Composer
           ref={composerRef}
           variant="staff"
@@ -282,7 +309,7 @@ export function ConversationThread({ conversation, variant, backTo, onShowPatien
           disabled={patientDisabled}
           disabledReason={patientDisabled ? t('chat.thread.patientDisabled') : undefined}
           onSend={(body, files) => {
-            send(body, files);
+            send(body, files, appOnly ? { via: 'app' } : {});
           }}
           onTyping={typing.onInput}
           onStopTyping={typing.stop}

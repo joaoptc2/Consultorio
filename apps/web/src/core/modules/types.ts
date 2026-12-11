@@ -1,6 +1,6 @@
-import type { ModuleKey, Permission } from '@jornada/shared';
+import type { ChatConversationDetail, ModuleKey, Permission, Role } from '@jornada/shared';
 import type { LucideIcon } from 'lucide-react';
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
 
 /**
@@ -26,8 +26,28 @@ export interface NavItem {
  * - `patient.actions`: action buttons (chat "Abrir conversa", agenda "Ver na agenda") — props `{ patientId: string }`
  * - `patient.header.badges`: badges next to the patient name — props `{ patientId: string }`
  * - `staff.dashboard.primaryAction`: primary button of the staff dashboard header ("+ Novo agendamento") — no props
+ * - `chat.thread.banner`: notice above the staff composer of a conversation (e.g. WhatsApp 24h window,
+ *   “send template”) — props `{ conversation: ChatConversationDetail; patient: ChatConversationDetail['patient']; appOnly?: boolean }`
+ * - `account.sections`: extra sections of the account page (`/conta`), each renders its own
+ *   `<section>` with a heading (e.g. WhatsApp opt-in) — props `{ userId: string; role: Role }`
+ * - `auth.invite.fields`: optional fields of the invite acceptance form (`/convite/:token`), e.g. a
+ *   WhatsApp opt-in checkbox. Each module keeps its value under its own key with `setValue(key, v)`;
+ *   the values are sent as `extensions` and arrive in the `user.invite.accepted` event — props
+ *   `AuthInviteFieldsSlotProps`
+ * - `agenda.appointment.reminder`: the primary reminder action of an appointment in the staff agenda
+ *   (whatsapp: approved template through the clinic's number). A contribution renders its own
+ *   button, or the agenda's `fallback` (wa.me link) when it cannot send — props
+ *   `AgendaAppointmentReminderSlotProps`. Without contributions the agenda shows its fallback.
  */
-export type SlotName = 'patient.summary' | 'patient.actions' | 'patient.header.badges' | 'staff.dashboard.primaryAction';
+export type SlotName =
+  | 'patient.summary'
+  | 'patient.actions'
+  | 'patient.header.badges'
+  | 'staff.dashboard.primaryAction'
+  | 'chat.thread.banner'
+  | 'account.sections'
+  | 'auth.invite.fields'
+  | 'agenda.appointment.reminder';
 
 export interface WebModuleDefinition {
   key: ModuleKey;
@@ -56,10 +76,22 @@ export interface WebModuleDefinition {
      */
     settings?: { id: string; label: string; order: number; path: string; Component: ComponentType; editsModuleSettings?: boolean }[];
   };
-  platform?: { settingsPanel?: ComponentType<{ tenantId: string; settings: unknown; onChange(v: unknown): void }> };
+  platform?: { settingsPanel?: ComponentType<PlatformSettingsPanelProps> };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- slot props differ per slot (see SlotName docs)
   slots?: Partial<Record<SlotName, ComponentType<any>>>;
   i18n?: Record<string, string>; // keys "journey.*" etc. (pt-BR default)
+}
+
+/**
+ * Props of `platform.settingsPanel` (Plataforma → Clínica → Módulos). `settings` is the platform's
+ * draft (the core owns saving); `state` is the module's live `publicState` for that clinic (e.g.
+ * WhatsApp `{ connected, displayPhone }`) — null when the module is off or has none.
+ */
+export interface PlatformSettingsPanelProps {
+  tenantId: string;
+  settings: unknown;
+  onChange(v: unknown): void;
+  state?: Record<string, unknown> | null;
 }
 
 /** Props passed by the core to each slot (documented contract for module authors). */
@@ -68,6 +100,40 @@ export interface SlotProps {
   'patient.actions': { patientId: string };
   'patient.header.badges': { patientId: string };
   'staff.dashboard.primaryAction': Record<string, never>;
+  'chat.thread.banner': {
+    conversation: ChatConversationDetail;
+    patient: ChatConversationDetail['patient'];
+    /** The team switched the composer to “Responder só pelo app” (external-channel conversations). */
+    appOnly?: boolean;
+  };
+  'account.sections': { userId: string; role: Role };
+  'auth.invite.fields': AuthInviteFieldsSlotProps;
+  'agenda.appointment.reminder': AgendaAppointmentReminderSlotProps;
+}
+
+/** Props of the `agenda.appointment.reminder` slot (staff agenda detail panel, active appointment with patient). */
+export interface AgendaAppointmentReminderSlotProps {
+  appointmentId: string;
+  patientId: string;
+  patientName: string;
+  /** Safe `https://wa.me/…` link with the reminder text (null without a patient phone). */
+  whatsappUrl: string | null;
+  /** The agenda's own reminder action (wa.me button) — render it when the module cannot send. */
+  fallback: ReactNode;
+  /** Records the reminder on the appointment (“último lembrete”) after the module sent one. */
+  onReminded: () => void;
+}
+
+/** Props of the `auth.invite.fields` slot (public page: no session yet). */
+export interface AuthInviteFieldsSlotProps {
+  role: Role;
+  /** Phone of the invited user in E.164, when the clinic registered one. */
+  phoneE164: string | null;
+  /** Current values by module key (`extensions` of the accept request). */
+  values: Readonly<Record<string, unknown>>;
+  /** Sets the value of a module (use your own module key); `undefined` removes it. */
+  setValue: (moduleKey: ModuleKey, value: unknown) => void;
+  disabled: boolean;
 }
 
 /**

@@ -5,7 +5,7 @@ import type { ChatMessage } from '@jornada/shared';
 import { notifications, users } from '../../core/db/schema.js';
 import { defineModule } from '../../core/modules/types.js';
 import { type TestApp, buildTestApp } from '../../test/helpers.js';
-import type { ChannelAdapter, OutboundChatMessage } from './channels.js';
+import type { ChannelAdapter, ChannelOutboundMessage } from './channels.js';
 import { chatModule } from './index.js';
 import { chatConversations, chatMessages } from './schema.js';
 import { CHAT_JOBS, type ChatServiceImpl } from './service.js';
@@ -230,21 +230,23 @@ describe('chat — service contract, jobs and events', () => {
     expect(after.filter((n) => n.userId === w.patient.id)).toHaveLength(2);
   });
 
-  it('delivers staff messages through the conversation channel adapter (WhatsApp seam)', async () => {
+  it('delivers staff messages through the conversation channel adapter AND the app (WhatsApp seam)', async () => {
     const w = await chatWorld(t);
-    const delivered: OutboundChatMessage[] = [];
+    const delivered: ChannelOutboundMessage[] = [];
     const fakeWhatsapp: ChannelAdapter = {
       channel: 'whatsapp',
       async send(m) {
         delivered.push(m);
-        return { externalId: 'wamid.123' };
+        return { status: 'queued', externalId: 'wamid.123' };
       },
     };
-    chat.channels.register(fakeWhatsapp);
+    chat.registerChannel(fakeWhatsapp);
     try {
-      const inbound = await chat.receiveInbound({ tenantId: w.tenant.id, patientId: w.patient.id, body: 'Oi pelo WhatsApp', channel: 'whatsapp', externalId: 'wamid.in' });
-      expect(inbound.message.channel).toBe('whatsapp');
-      const [conv] = await t.db.select().from(chatConversations).where(eq(chatConversations.id, inbound.message.conversationId));
+      const inbound = await chat.receiveInbound(w.tenant.id, { patientId: w.patient.id, body: 'Oi pelo WhatsApp', channel: 'whatsapp', externalId: 'wamid.in' });
+      expect(inbound.created).toBe(true);
+      const [stored] = await t.db.select().from(chatMessages).where(eq(chatMessages.id, inbound.messageId));
+      expect(stored!.channel).toBe('whatsapp');
+      const [conv] = await t.db.select().from(chatConversations).where(eq(chatConversations.id, inbound.conversationId));
       expect(conv!.channel).toBe('whatsapp');
       const stats = (await t.app.inject({ method: 'GET', url: `${BASE}/stats`, headers: await t.login(w.staff) })).json();
       expect(stats.byChannel).toEqual({ app: 0, whatsapp: 1 });
@@ -253,14 +255,23 @@ describe('chat — service contract, jobs and events', () => {
       expect(reply.channel).toBe('whatsapp');
       await t.jobs.drain();
       expect(delivered).toHaveLength(1);
-      expect(delivered[0]).toMatchObject({ conversationId: conv!.id, title: 'Ana · Atendimento', preview: 'Olá! Respondendo por aqui.', patient: { id: w.patient.id } });
+      expect(delivered[0]).toMatchObject({
+        conversationId: conv!.id,
+        title: 'Ana · Atendimento',
+        preview: 'Olá! Respondendo por aqui.',
+        patient: { id: w.patient.id, phoneE164: '+5511991110001' },
+      });
       const [row] = await t.db.select().from(chatMessages).where(and(eq(chatMessages.id, reply.id)));
       expect(row!.externalId).toBe('wamid.123');
-      // The app adapter was not used for this delivery.
-      expect(t.push.forUser(w.patient.id)).toHaveLength(0);
+      expect(row!.deliveryStatus).toBe('queued');
+      // The app adapter ran too (bell for the patient).
+      const bells = await t.db
+        .select()
+        .from(notifications)
+        .where(and(eq(notifications.userId, w.patient.id), eq(notifications.type, 'chat.message')));
+      expect(bells).toHaveLength(1);
     } finally {
-      // The registry lives in this app's chat service: neutralise the fake for the following tests.
-      chat.channels.register({ channel: 'whatsapp', send: async () => ({ externalId: null }) });
+      chat.channels.unregister('whatsapp');
     }
   });
 });

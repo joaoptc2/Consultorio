@@ -1,4 +1,4 @@
-import { CHAT_CLINIC_EDITABLE_SETTINGS, type ChatPublicSettings, type ChatSettings, ChatSettingsSchema } from '@jornada/shared';
+import { CHAT_ATTACHMENT_MIME, CHAT_ATTACHMENT_PURPOSE, CHAT_CLINIC_EDITABLE_SETTINGS, type ChatPublicSettings, type ChatSettings, ChatSettingsSchema } from '@jornada/shared';
 import { type ModuleContext, defineModule } from '../../core/modules/types.js';
 import { businessHoursLabel } from './hours.js';
 import { anonymizeChatPatient, exportChatPatientData, purgeChatExpiredData } from './privacy.js';
@@ -10,7 +10,8 @@ import { CHAT_JOBS, type ChatAutoReplyJob, type ChatNotifyJob, ChatServiceImpl }
 /**
  * Module "chat" — Mensagens (docs/MODULES.md → Módulo chat): one conversation per patient with the
  * clinic team, realtime (Socket.IO), push, quick replies, out-of-hours auto reply and a channel
- * adapter seam for a future WhatsApp module.
+ * adapter seam for external channels (WhatsApp: `ChatService.registerChannel` / `receiveInbound` /
+ * `setDeliveryStatus`).
  *
  * One service instance per core (app/script): created on first use by `routes` or `onReady`.
  */
@@ -36,6 +37,8 @@ export const chatModule = defineModule({
     allowAttachments: s.allowAttachments,
   }),
   clinicEditableSettings: [...CHAT_CLINIC_EDITABLE_SETTINGS],
+  // Images, PDF, audio (voice notes) and video.
+  filePurposes: { [CHAT_ATTACHMENT_PURPOSE]: { allowedMimes: CHAT_ATTACHMENT_MIME } },
   routes: async (app, ctx) => {
     await chatRoutes(app, ctx, serviceFor(ctx));
   },

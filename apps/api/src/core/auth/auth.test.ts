@@ -336,7 +336,7 @@ describe('/api/me', () => {
     const res = await t.app.inject({ method: 'PATCH', url: '/api/me', headers, payload: { name: 'Carla M. Mendes', phone: '(11) 97777-6666' } });
     expect(res.statusCode).toBe(200);
     expect(res.json().user).toMatchObject({ name: 'Carla M. Mendes', phone: '11977776666' });
-    expect(res.json().permissions).toEqual(['journey.self', 'chat.self', 'agenda.self']);
+    expect(res.json().permissions).toEqual(['journey.self', 'chat.self', 'agenda.self', 'whatsapp.self']);
   });
 
   it('changes the password (current required) and revokes other sessions only', async () => {

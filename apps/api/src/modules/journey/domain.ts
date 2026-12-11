@@ -1364,14 +1364,21 @@ export class JourneyDomain {
           isNull(journeyCaseTasks.reminderSentAt),
         ),
       )
-      .returning({ id: journeyCaseTasks.id, caseId: journeyCaseTasks.caseId, title: journeyCaseTasks.title, order: journeyCaseTasks.order });
+      .returning({
+        id: journeyCaseTasks.id,
+        caseId: journeyCaseTasks.caseId,
+        title: journeyCaseTasks.title,
+        order: journeyCaseTasks.order,
+        dueAt: journeyCaseTasks.dueAt,
+      });
     const patientByCase = new Map(due.map((d) => [d.caseId, d.patientId]));
-    const byPatient = new Map<string, { caseId: string; titles: { title: string; order: number }[] }>();
+    const byPatient = new Map<string, { caseId: string; titles: { title: string; order: number }[]; dueAt: Date | null }>();
     for (const t of claimed) {
       const patientId = patientByCase.get(t.caseId);
       if (!patientId) continue;
-      const entry = byPatient.get(patientId) ?? { caseId: t.caseId, titles: [] };
+      const entry = byPatient.get(patientId) ?? { caseId: t.caseId, titles: [], dueAt: null };
       entry.titles.push({ title: t.title, order: t.order });
+      if (t.dueAt && (!entry.dueAt || t.dueAt.getTime() < entry.dueAt.getTime())) entry.dueAt = t.dueAt;
       byPatient.set(patientId, entry);
     }
     let sent = 0;
@@ -1385,6 +1392,14 @@ export class JourneyDomain {
         url: PATIENT_URLS.guidance,
         data: { caseId: entry.caseId, count: titles.length },
         tag: `journey-reminder-${entry.caseId}`,
+      });
+      // External channels (e.g. the WhatsApp `jr_orientacoes_pendentes` template) listen: no task titles.
+      await this.ctx.events.emit('journey.task.reminder.sent', {
+        tenantId,
+        patientId,
+        caseId: entry.caseId,
+        count: titles.length,
+        dueAt: (entry.dueAt ?? from).toISOString(),
       });
       sent++;
     }

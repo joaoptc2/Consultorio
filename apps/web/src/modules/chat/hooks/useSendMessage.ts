@@ -73,6 +73,7 @@ export function useSendMessage(source: ThreadSource | null) {
           body: pending.body,
           ...(fileIds.length > 0 ? { fileIds } : {}),
           clientId,
+          ...(pending.via === 'app' && source.viewer === 'staff' ? { via: 'app' } : {}),
         });
         putMessage(queryClient, source.messagesKey, message);
         removePendingMessage(threadKey, clientId);
@@ -86,9 +87,12 @@ export function useSendMessage(source: ThreadSource | null) {
     [queryClient, source, t],
   );
 
-  /** Queues a message (text and/or files) and starts sending it. Returns its client id. */
+  /**
+   * Queues a message (text and/or files) and starts sending it. Returns its client id.
+   * `options.via = 'app'` (staff): keep the reply in the app even in a WhatsApp conversation.
+   */
   const send = useCallback(
-    (body: string, files: File[] = []): string | null => {
+    (body: string, files: File[] = [], options: { via?: 'auto' | 'app' } = {}): string | null => {
       if (!source) return null;
       const clientId = newClientId();
       const pendingFiles: PendingFile[] = files.map((file, index) => ({
@@ -106,6 +110,7 @@ export function useSendMessage(source: ThreadSource | null) {
         files: pendingFiles,
         createdAt: new Date().toISOString(),
         status: 'sending',
+        ...(options.via === 'app' ? { via: 'app' as const } : {}),
       });
       void run(clientId);
       return clientId;

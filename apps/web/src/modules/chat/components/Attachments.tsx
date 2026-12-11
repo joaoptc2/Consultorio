@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useT } from '@/core/i18n';
 import { cn } from '@/core/lib/cn';
 import { formatBytes } from '@/core/lib/format';
-import { isImageMime } from '../lib/format';
+import { isAudioMime, isImageMime, isVideoMime } from '../lib/format';
 
 export interface AttachmentView {
   id: string;
@@ -136,12 +136,52 @@ function FileChip({ attachment, tone }: { attachment: AttachmentView; tone: 'onD
   );
 }
 
-/** Images (thumbnails → viewer) and documents (PDF chips) of a message. */
+/** Inline player of an audio/video attachment (falls back to the file chip while uploading or on error). */
+function MediaPlayer({ attachment, kind, tone }: { attachment: AttachmentView; kind: 'audio' | 'video'; tone: 'onDark' | 'onLight' }) {
+  const t = useT();
+  const [failed, setFailed] = useState(false);
+  const uploading = attachment.progress !== undefined && attachment.progress < 100;
+  if (!attachment.url || uploading || failed) return <FileChip attachment={attachment} tone={tone} />;
+  const label = t(kind === 'audio' ? 'chat.attachment.audio' : 'chat.attachment.video', { name: attachment.name });
+  return (
+    <div className="flex w-[15rem] max-w-full flex-col gap-1">
+      {kind === 'audio' ? (
+        <audio controls preload="metadata" src={attachment.url} aria-label={label} className="h-10 w-full" onError={() => setFailed(true)} />
+      ) : (
+        <video
+          controls
+          playsInline
+          preload="metadata"
+          src={attachment.url}
+          aria-label={label}
+          className="aspect-video w-full rounded-[min(0.75rem,var(--jr-radius-card))] bg-surface-muted object-contain"
+          onError={() => setFailed(true)}
+        />
+      )}
+      <a
+        href={downloadUrl(attachment.url)}
+        className={cn(
+          'inline-flex min-h-8 items-center gap-1.5 self-start truncate rounded-control px-1 text-xs font-medium underline-offset-4 hover:underline',
+          tone === 'onDark' ? 'text-primary-fg/80' : 'text-text-muted',
+        )}
+        aria-label={t('chat.attachment.download', { name: attachment.name })}
+      >
+        <Download className="size-3.5 shrink-0" aria-hidden="true" />
+        <span className="truncate">
+          {attachment.name} · {formatBytes(attachment.size)}
+        </span>
+      </a>
+    </div>
+  );
+}
+
+/** Images (thumbnails → viewer), audio/video (inline players) and documents (PDF chips) of a message. */
 export function Attachments({ items, tone }: { items: AttachmentView[]; tone: 'onDark' | 'onLight' }) {
   const [viewing, setViewing] = useState<AttachmentView | null>(null);
   if (items.length === 0) return null;
   const images = items.filter((a) => isImageMime(a.mime));
-  const files = items.filter((a) => !isImageMime(a.mime));
+  const media = items.filter((a) => isAudioMime(a.mime) || isVideoMime(a.mime));
+  const files = items.filter((a) => !isImageMime(a.mime) && !isAudioMime(a.mime) && !isVideoMime(a.mime));
   return (
     <div className="flex flex-col gap-2">
       {images.length > 0 ? (
@@ -151,6 +191,9 @@ export function Attachments({ items, tone }: { items: AttachmentView[]; tone: 'o
           ))}
         </div>
       ) : null}
+      {media.map((item) => (
+        <MediaPlayer key={item.id} attachment={item} kind={isAudioMime(item.mime) ? 'audio' : 'video'} tone={tone} />
+      ))}
       {files.map((file) => (
         <FileChip key={file.id} attachment={file} tone={tone} />
       ))}

@@ -108,6 +108,7 @@ export class PgBossJobs implements Jobs {
         retryDelay: opts?.retryDelay ?? 30,
         retryBackoff: opts?.retryBackoff ?? true,
         expireInSeconds: opts?.expireInSeconds ?? 900,
+        ...(opts?.deleteAfterSeconds !== undefined ? { deleteAfterSeconds: opts.deleteAfterSeconds } : {}),
       });
     }
     this.createdQueues.add(name);

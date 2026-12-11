@@ -96,11 +96,14 @@ Emite `journey.case.updated`, `journey.exam.submitted`.
 Conversa do paciente com a equipe da clínica (uma conversa por paciente, atendida pela equipe), em tempo real.
 
 ### Modelo de dados (`chat_*`)
-- `chat_conversations` — patient_id (único por tenant), channel (`app`; futuro `whatsapp`), status (`open`|`closed`),
+- `chat_conversations` — patient_id (único por tenant), channel (`app` | `whatsapp`), status (`open`|`closed`),
   assigned_to (user, opcional — “Encaminhar ao médico”), last_message_at, last_message_preview, last_message_sender_type,
   patient_last_read_at, staff_last_read_at.
 - `chat_messages` — conversation_id, sender_type (`patient`|`staff`|`system`), sender_id, body (texto, até 4000),
-  channel, created_at, edited_at (opcional), deleted_at (opcional). Anexos em `chat_message_files` (file_id).
+  channel, external_id (único por tenant + canal quando presente), delivery_status (`queued`|`sent`|`delivered`|
+  `read`|`failed`|`skipped`, null = só app), delivery_updated_at, delivery_error (jsonb `{ reason?, code?, title?,
+  detail? }`), created_at, edited_at (opcional), deleted_at (opcional). Anexos em `chat_message_files` (file_id):
+  imagens, PDF, áudio e vídeo (`CHAT_ATTACHMENT_MIME`).
 - `chat_quick_replies` — title (“Lembrete de exames”), body, order. CRUD pelo admin.
 - Settings (`settingsSchema`): `teamName` (“Equipe Fadel”), `teamInitials` (“FC”), `businessHoursLabel`
   (“Seg a sex, 8h às 18h”), `businessHours` (por dia da semana), `outOfHoursAutoReply` (texto|null),
@@ -126,8 +129,38 @@ Equipe: `GET /conversations?filter=all|unread|awaiting|mine&q=`, `GET /conversat
 `POST /conversations/:id/messages`, `POST /conversations/:id/read`, `POST /conversations/:id/assign` (`{ userId|null }`
 → notifica o médico), `POST /conversations/:id/close|reopen`, `GET /patients/:patientId/conversation`,
 `GET /unread-count`, `GET /stats` (`{ awaitingReply, byChannel }`). Admin: CRUD `/quick-replies`.
-Serviço: `postMessage(tenantId, { patientId, body, senderType: 'staff'|'system', senderId? })`,
-`getUnreadForPatient(...)`. Emite `chat.message.created`.
+Serviço: `postMessage(tenantId, { patientId, body, senderType: 'staff'|'system', senderId?, notify?, external? })`,
+`getUnreadForPatient(...)`, `registerChannel(adapter)`, `receiveInbound(tenantId, input)`,
+`setDeliveryStatus(tenantId, input)`. Emite `chat.message.created` e `chat.conversation.read`.
+`POST /conversations/:id/messages` aceita `via: 'auto'|'app'` (padrão `auto`).
+
+### Canais externos (contrato para o módulo `whatsapp`)
+- O chat continua dono de conversas e mensagens; o módulo do canal é dono do provedor. Ele registra um
+  `ChannelAdapter { channel, send(message) }` com `chat.registerChannel()` (o canal `app` é reservado) e o
+  adaptador **deve** checar se o canal está ligado/conectado no tenant (senão devolve `{ status: 'skipped',
+  reason: 'not_connected' }`).
+- Regra de entrega (job `chat.notify`, uma vez por mensagem): mensagem da equipe/sistema numa conversa cujo
+  `channel ≠ app` sai **primeiro** pelo adaptador do canal e **também** gera o sino/push do app, salvo se o
+  adaptador responder `suppressAppNotification: true`. Sem adaptador registrado → `skipped`/`no_adapter`;
+  adaptador que lança erro → `failed`/`adapter_error`. `send` devolve `{ status?, externalId?, reason?, error?,
+  suppressAppNotification? }`; sem `status`, `externalId` presente vale `sent`.
+- `via: 'app'` (switch “Responder só pelo app” na conversa) grava a mensagem com canal `app`: nada sai pelo canal
+  externo. Resposta automática fora do horário numa conversa externa sai só pelo canal (sem sino).
+  `postMessage({ external })` usa `notify` como padrão; com `external: false` a mensagem fica no canal `app`.
+- Entrada: `receiveInbound(tenantId, { patientId, body, fileIds?, externalId?, clientId?, channel })` cria a
+  mensagem do paciente (mesmas regras do `POST /me/messages`: muda o canal da conversa, reabre, avisa a equipe,
+  resposta automática). Idempotente por `externalId` (`created: false` na repetição). Recusa paciente desativado
+  (409 `PATIENT_DISABLED`) e tenant sem o chat (`MODULE_DISABLED`).
+- Status: `setDeliveryStatus(tenantId, { channel, messageId | externalId, status, at?, reason?, error? })` só
+  avança (`queued` < `skipped` < `sent` < `delivered` < `read` < `failed`), ignora mensagens do paciente, liga o
+  `externalId` à mensagem quando chamado com os dois, devolve `changed` e emite `chat:message:updated`
+  (`ChatMessage` com `delivery`) para a sala do paciente e da equipe. `error` aceita `{ code, title, detail }` do
+  provedor (cortados em tamanho seguro).
+- Web: bolha com marcador do canal (“Mensagem pelo WhatsApp”; não aparece em mensagem da equipe que não saiu pelo
+  canal — `skipped` — nem, para o paciente, nas que falharam), tiques de entrega só para a equipe (relógio,
+  ✓, ✓✓, ✓✓ azul, “Falhou” com o motivo e o código no `title` e no texto para leitor de tela, “Só no app”), players
+  `<audio>`/`<video>` para anexos de mídia e slot `chat.thread.banner` acima do composer (o contêiner some quando a
+  contribuição não renderiza nada). “Responder só pelo app” só aparece com o módulo do canal ligado.
 
 ### Web
 - Paciente `/mensagens` (aba, ícone `MessageCircle`, badge de não lidas): cabeçalho escuro com voltar, avatar com
@@ -143,8 +176,8 @@ Serviço: `postMessage(tenantId, { patientId, body, senderType: 'staff'|'system'
 - KPI “Mensagens sem resposta” (dashboardStats), slot `patient.actions` → “Abrir conversa”.
 - Configurações `/painel/configuracoes/mensagens`: respostas rápidas, horário, aviso do WhatsApp, resposta automática.
 - Seed: conversas do protótipo (Mariana, Carla, Juliana, Beatriz, Fernanda) com mensagens e horários relativos.
-- WhatsApp **não** faz parte desta entrega: deixe `channel` e uma interface `ChannelAdapter` (send/receive) no
-  módulo, com apenas o adaptador `app`. Documente como um futuro módulo `whatsapp` se plugaria.
+- (Histórico) A primeira entrega não tinha WhatsApp: só `channel` e o `ChannelAdapter` com o adaptador `app`. Os
+  pontos de extensão para o módulo `whatsapp` estão em “Canais externos” acima.
 
 ---
 
@@ -185,8 +218,13 @@ bidirecional com o Google Agenda.
 - Lembretes: job agenda envia push (e mensagem no chat, se ligado) X horas antes; pede confirmação quando pendente.
 - Emite `agenda.appointment.changed` `{ tenantId, appointmentId, patientId, kind, startsAt, endsAt, admissionAt,
   locationName, professionalId, caseId, status }` em criar/alterar/cancelar.
-- “Enviar lembrete no WhatsApp” (painel de detalhe): sem integração oficial nesta fase → abre `https://wa.me/<telefone>?text=<mensagem>`
-  com texto pronto; se o chat estiver ligado, também há “Enviar lembrete pelo app” (chat + push).
+- “Enviar lembrete no WhatsApp” (painel de detalhe): abre `https://wa.me/<telefone>?text=<mensagem>` com texto pronto
+  (alternativa sempre disponível); se o chat estiver ligado, também há “Enviar lembrete pelo app” (chat + push). Com o
+  módulo `whatsapp` ligado e opt-in da paciente, o lembrete (automático ou manual) também sai como modelo aprovado
+  pela API oficial (evento `agenda.reminder.sent`). A ação principal do painel passa pelo slot
+  `agenda.appointment.reminder`: o `whatsapp` troca o link por “Enviar lembrete pelo WhatsApp” (modelo aprovado) quando
+  pode enviar, mantendo “Abrir no meu WhatsApp” como alternativa; sem contribuição, fica o link `wa.me`.
+  (Histórico: na primeira entrega não havia integração oficial.)
 
 ### Sincronização Google (detalhes em `docs/GOOGLE-CALENDAR.md`, escrito por este módulo)
 - OAuth 2.0 (escopos `calendar.events` e `calendar.calendarlist.readonly`, `access_type=offline`, `prompt=consent`).
@@ -243,6 +281,99 @@ autorização), `GET /google/connections/:id/calendars`, `PUT /google/links` (pr
 - Slot `patient.actions` → “Ver na agenda” / “Novo agendamento”; aba “Agenda” na ficha do paciente.
 - Seed: profissionais Dr. Samir Fádels e Dr. Samuel Fadel, anestesista; tipos; locais (“Fadel Clinic”, “[HOSPITAL]”);
   agendamentos do protótipo com datas relativas à data do seed.
+
+---
+
+## Módulo `whatsapp` — WhatsApp oficial (modo manual)
+Depende do `chat`. WhatsApp Cloud API da Meta com o **número da própria clínica**: cada clínica cria o próprio app
+na Meta e cola as credenciais (modo manual). Detalhes da API em `docs/modules/whatsapp.md`; passo a passo para o
+operador em `docs/WHATSAPP.md`; especificação em `docs/specs/whatsapp.md`.
+(Histórico: a decisão #6 deixava o WhatsApp fora do escopo inicial; foi substituída pela WA1 em `docs/DECISIONS.md`.)
+
+### Modelo de dados (`whatsapp_*`)
+- `whatsapp_accounts` — uma por tenant: mode (`manual`|`demo`), waba_id, phone_number_id (único na plataforma), dados do
+  número (nome verificado, qualidade, limite), token e App Secret criptografados, hash do verify token, status
+  (`pending`|`active`|`restricted`|`error`|`disconnected`), último erro, datas de webhook/saúde/conexão.
+- `whatsapp_contacts` — paciente ↔ wa_id/bsuid/número, nome de perfil, `last_inbound_at` (janela de 24 h).
+- `whatsapp_opt_ins` — consentimento imutável (opt_in/opt_out, origem, versão + SHA-256 do texto, IP, user agent, quem registrou).
+- `whatsapp_unmatched` — fila de números sem paciente único (candidatos, prévia, contagem, status, vínculo).
+- `whatsapp_messages` — metadados de cada mensagem Meta (wamid único, parte, direção, tipo, status, erro, preço);
+  conteúdo só enquanto a mensagem está na fila sem paciente.
+- `whatsapp_templates` — modelos da WABA (catálogo `jr_*` ou `custom`), status da Meta, motivo de rejeição.
+
+### Regras
+- Conectar (admin): valida token, número e WABA na Graph API, inscreve o app nos webhooks e guarda tudo
+  criptografado; o verify token aparece uma vez. Webhook por conta, assinado com o App Secret da clínica.
+- Recebida: casa o paciente pelo contato ou telefone (com e sem o 9º dígito); um paciente → conversa do chat no canal
+  `whatsapp` (mídia baixada para anexos); zero ou vários → fila “A identificar” (página “Números não identificados”; vincular reenvia ao chat).
+- Resposta da equipe numa conversa do WhatsApp sai pelo WhatsApp **só dentro da janela de 24 h** desde a última
+  mensagem da paciente; fora dela (ou sem conexão/opt-out/telefone) fica no app com o motivo. Ticks de entrega/leitura
+  pelos status da Meta; falhas mostram o código e um texto em pt-BR.
+- Mensagens iniciadas pela clínica só com **modelo aprovado e opt-in**: lembretes da agenda
+  (`appointmentReminders`, ligado), tarefas da jornada (`journeyReminders`, desligado), envio manual da equipe
+  (“nova mensagem”, “orientações pendentes”, “lembrete de compromisso”) e convite do app (`inviteViaWhatsapp`, desligado).
+  Modelos sem dado clínico (“compromisso”, nunca o procedimento).
+- Consentimento: paciente em Conta, no aceite do convite (checkbox desmarcada) ou registrado pela equipe
+  (verbal/papel com observação); “PARAR”/“SAIR”/“STOP”/“CANCELAR” registra a saída na hora; trocar o telefone revoga.
+- Botões dos modelos emitem `whatsapp.button.reply` (a agenda confirma/remarca).
+- Token inválido → conta em erro + aviso aos admins; desligar o módulo ou desconectar devolve tudo ao app.
+
+### API (`/api/m/whatsapp`)
+- Admin (`whatsapp.manage`): `GET|PUT|DELETE /account` (DELETE com `?confirm=DESCONECTAR`), `POST /account/verify-token`,
+  `POST /account/test`, `GET /templates`, `POST /templates/create`, `POST /templates/sync`.
+- Equipe: `GET /patients/:id` (janela, consentimento, modelos), `GET /patients/:id/consents`,
+  `POST /patients/:id/consent`, `POST /patients/:id/templates/send`, `POST /patients/:id/invite`, `GET /unmatched`,
+  `GET /unmatched/count`, `POST /unmatched/:id/link`, `POST /unmatched/:id/ignore`, `POST /demo/inbound` (só demo).
+- Paciente (`whatsapp.self`): `GET|PUT /me/consent`.
+- Público: `GET|POST /public/webhook/:accountId` (Meta), `GET /public/consent-text` (página de convite).
+- Bootstrap: `{ connected, displayPhone }`. Socket: `whatsapp:unmatched`, `whatsapp:contact`, `whatsapp:account`.
+
+- Paciente: `GET /api/m/whatsapp/patients/:id` também devolve os próximos compromissos (`appointments`, até 10, via
+  serviço da agenda) para o modelo de lembrete.
+
+### Web (`apps/web/src/modules/whatsapp`)
+- Configurações `/painel/configuracoes/whatsapp` (admin, `editsModuleSettings`): **Número da clínica** — cartão da
+  conexão (status, modo, nome exibido, número, qualidade, limite de envio, “Testar conexão”, “Desconectar” com
+  `DESCONECTAR` digitado, “Alterar credenciais”), formulário de credenciais (WABA ID, Phone Number ID, token, App
+  Secret; segredos salvos aparecem só como “termina em ••1234”; erro da Meta em pt-BR com o código; “Não foi possível
+  falar com a Meta” quando a Graph API não responde), cartão do webhook (URL com copiar, verify token mostrado uma vez,
+  gerar de novo com confirmação, campos e status), modelos (status/categoria, prévia com rótulos, “Criar modelos na
+  Meta”, “Sincronizar”, link de preços), passo a passo com conferência automática e, na conta `demo`, “Simular
+  mensagem recebida” (paciente ou número desconhecido). Abaixo, **Como o WhatsApp funciona na clínica**: as 10
+  configurações em quatro grupos (respostas, fora da janela, autorização e saída, números desconhecidos).
+- Conversa (slot `chat.thread.banner`): faixa com a janela de 24 h (“Janela do WhatsApp aberta até 14:32” verde,
+  “Fora da janela de 24h — a mensagem vai pelo app” amarela), para onde vai a próxima resposta (respeita “Responder só
+  pelo app”), selo do consentimento, “Enviar modelo” (diálogo só com modelos aprovados, escolha do compromisso, prévia
+  preenchida) e “Registrar consentimento” quando falta opt-in. Em conversas do app a faixa só aparece para paciente
+  com opt-in (para chamá-la por modelo). Atualiza sozinha quando a janela fecha e com `whatsapp:contact`.
+- Fila **A identificar** (`/painel/whatsapp/nao-identificados`, nav com badge ao vivo por `whatsapp:unmatched`,
+  permissão `whatsapp.unmatched.manage`): abas Aguardando/Vinculados/Ignorados; “Vincular a paciente” (sugestões pelo
+  número + busca; toast com “Abrir conversa”), “Cadastrar paciente” (abre “Novo paciente” com nome e telefone
+  preenchidos por `/painel/pacientes?novo=1&nome=&telefone=`), “Ignorar” com confirmação.
+- Ficha/painéis do paciente: selo no cabeçalho (`patient.header.badges`: “WhatsApp autorizado”/“sem autorização”/
+  “saiu”) e ação `patient.actions` “Consentimento WhatsApp”/“Registrar consentimento WhatsApp” (diálogo com número,
+  janela, histórico auditado, registro verbal/termo/outro com observação obrigatória e o texto para ler ao paciente,
+  revogação e, para quem tem `patients.invite` e paciente com opt-in, “Enviar convite” pelo modelo `jr_convite` —
+  `POST /patients/:id/invite`; as recusas da API, como convite desligado ou acesso já criado, aparecem como vêm).
+- Agenda (slot `agenda.appointment.reminder`): “Enviar lembrete pelo WhatsApp” abre o diálogo do modelo
+  `jr_lembrete_compromisso` com o compromisso já escolhido; sem conexão, opt-in ou modelo aprovado, a agenda mostra o
+  próprio link `wa.me` (que registra o lembrete manual).
+- Paciente: bloco na Home (“Quer receber os avisos também pelo WhatsApp?”, uma vez; “Agora não” fica guardado no
+  aparelho), seção **WhatsApp** em Conta (`account.sections`, chave com o texto versionado; 409 de versão trocada recarrega
+  o texto) e checkbox opcional, desmarcada, na página de convite (`auth.invite.fields`, envia versão + SHA-256 do texto).
+- Plataforma (`platform.settingsPanel`): estado vivo da conta (`state` do módulo: conectado ou não, número) e as
+  configurações; as credenciais são só da clínica.
+- Textos em `i18n.ts` (pt-BR); links da Meta em `lib/links.ts` (fora do i18n por causa da regra de textos sem `docs/`).
+- Telas: `docs/screenshots/whatsapp/`.
+
+### Configurações (todas editáveis pela clínica)
+`staffRepliesViaWhatsapp` (true), `alsoPushInApp` (true), `appointmentReminders` (true), `journeyReminders` (false),
+`inviteViaWhatsapp` (false), `optOutKeywords`, `optInTextVersion` ('1'), `unknownContactPolicy` (`queue`|`ignore`),
+`unknownContactAutoReply` (null), `inboundMedia` (true).
+
+### Seed
+`fadel`: conta `demo` (gateway falso), modelos aprovados, conversas da Carla e da Juliana pelo WhatsApp com opt-in.
+`aurora`: módulo desligado.
 
 ---
 

@@ -53,6 +53,19 @@ export const PERMISSIONS = [
   'agenda.read',
   'agenda.write',
   'agenda.manage',
+  // --- whatsapp ---
+  /** Patient: own WhatsApp consent. */
+  'whatsapp.self',
+  /** Team: WhatsApp state of a patient (24 h window, consent), template list, unmatched queue. */
+  'whatsapp.read',
+  /** Team: send approved templates (reminder, new message, pending tasks, invite). */
+  'whatsapp.templates.send',
+  /** Team: record verbal/paper consent or a revocation. */
+  'whatsapp.consent.manage',
+  /** Team: link or ignore messages from unknown numbers. */
+  'whatsapp.unmatched.manage',
+  /** Admin: account credentials, webhook, template catalog. */
+  'whatsapp.manage',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const PermissionSchema = z.enum(PERMISSIONS);
@@ -70,6 +83,10 @@ const TEAM_COMMON: Permission[] = [
   'chat.assign',
   'agenda.read',
   'agenda.write',
+  'whatsapp.read',
+  'whatsapp.templates.send',
+  'whatsapp.consent.manage',
+  'whatsapp.unmatched.manage',
 ];
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
@@ -83,10 +100,11 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'journey.templates.manage',
     'chat.quick_replies.manage',
     'agenda.manage',
+    'whatsapp.manage',
   ],
   doctor: [...TEAM_COMMON],
   staff: [...TEAM_COMMON, 'patients.disable'],
-  patient: ['journey.self', 'chat.self', 'agenda.self'],
+  patient: ['journey.self', 'chat.self', 'agenda.self', 'whatsapp.self'],
 };
 
 export function permissionsForRole(role: Role): Permission[] {

@@ -52,8 +52,21 @@ export const InviteViewSchema = z.object({
   requiresConsent: z.boolean(),
   /** Versions shown on the page (`GET /api/public/legal`); empty for team invites. */
   documents: z.array(LegalDocumentRefSchema),
+  /** Phone registered by the clinic (E.164), for optional module fields (e.g. WhatsApp opt-in). */
+  phoneE164: z.string().nullable().optional(),
 });
 export type InviteView = z.infer<typeof InviteViewSchema>;
+
+/**
+ * Optional values of modules collected on the invite page (slot `auth.invite.fields`), by module
+ * key — e.g. `{ whatsapp: { optIn: true, textVersion: '2026-12' } }`. Small JSON only (≤ 10 modules,
+ * ≤ 2 KB in total); delivered as-is in the `user.invite.accepted` event, each module validates its own.
+ */
+export const InviteExtensionsSchema = z
+  .record(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, 'Módulo inválido'), z.unknown())
+  .refine((v) => Object.keys(v).length <= 10, 'Campos demais')
+  .refine((v) => JSON.stringify(v).length <= 2048, 'Campos grandes demais');
+export type InviteExtensions = z.infer<typeof InviteExtensionsSchema>;
 
 /** `POST /api/auth/invite/:token/accept` */
 export const AcceptInviteBodySchema = z.object({
@@ -61,6 +74,8 @@ export const AcceptInviteBodySchema = z.object({
   acceptTerms: z.boolean().optional(),
   /** Document versions the patient read; a newer version published meanwhile answers 409 `LEGAL_VERSION_CHANGED`. */
   documents: z.array(LegalDocumentRefSchema).max(2).optional(),
+  /** Optional module fields of the invite page (slot `auth.invite.fields`). */
+  extensions: InviteExtensionsSchema.optional(),
 });
 export type AcceptInviteBody = z.infer<typeof AcceptInviteBodySchema>;
 

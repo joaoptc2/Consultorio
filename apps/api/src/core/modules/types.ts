@@ -64,6 +64,12 @@ export interface ApiModuleDefinition<S extends z.ZodTypeAny = z.ZodTypeAny> {
   settingsSchema: S;
   /** Subset of the settings exposed in the public bootstrap. */
   publicSettings?: (settings: z.infer<S>) => Record<string, unknown>;
+  /**
+   * Live, non-secret state merged into the module's public settings in the bootstrap (e.g. whether
+   * the clinic's WhatsApp number is connected). Called on every bootstrap of a tenant with the
+   * module enabled, so it must be cheap (cache it); failures are logged and ignored.
+   */
+  publicState?: (ctx: ModuleContext, tenantId: string) => Promise<Record<string, unknown>>;
   /** Fields the clinic admin can edit (the platform admin edits everything). */
   clinicEditableSettings?: (keyof z.infer<S> & string)[];
   /** Mounted at `/api/m/<key>` behind the automatic guard (session + module enabled for the tenant). */
@@ -88,6 +94,11 @@ export interface ApiModuleDefinition<S extends z.ZodTypeAny = z.ZodTypeAny> {
   anonymizePatient?: (ctx: ModuleContext, input: PatientDataInput) => Promise<void>;
   /** Daily retention job (core): purge the module's expired data; returns counts for the log. */
   purgeExpiredData?: (ctx: ModuleContext, now: Date) => Promise<Record<string, number>>;
+  /**
+   * Upload rules of the module's file purposes on `POST /api/files` (key = full purpose, e.g.
+   * `chat.attachment`). Purposes not listed accept images + PDF (`ALLOWED_UPLOAD_MIME`).
+   */
+  filePurposes?: Record<string, { allowedMimes?: readonly string[] }>;
 }
 
 export interface PatientDataInput {

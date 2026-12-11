@@ -86,6 +86,11 @@ export const users = pgTable(
     /** Null until the invite is accepted. */
     passwordHash: text('password_hash'),
     phone: text('phone'),
+    /**
+     * `phone` normalized to E.164 (`toE164`, default country 55) — kept in sync by every write of
+     * `phone` (`phoneColumns()` in core/users/phone.ts). Used to find patients by phone (WhatsApp).
+     */
+    phoneE164: text('phone_e164'),
     jobTitle: text('job_title'),
     avatarFileId: uuid('avatar_file_id').references((): AnyPgColumn => files.id, { onDelete: 'set null' }),
     /** Shows up in the agenda as a professional. */
@@ -100,6 +105,7 @@ export const users = pgTable(
   (t) => [
     uniqueIndex('users_tenant_email_uq').on(t.tenantId, t.email),
     index('users_tenant_role_idx').on(t.tenantId, t.role),
+    index('users_tenant_phone_e164_idx').on(t.tenantId, t.phoneE164).where(sql`${t.role} = 'patient'`),
   ],
 );
 

@@ -13,3 +13,4 @@ export * from './journey.js';
 export * from './chat.js';
 export * from './agenda.js';
 export * from './privacy.js';
+export * from './whatsapp.js';

@@ -43,6 +43,15 @@ const EnvSchema = z.object({
   GOOGLE_CLIENT_SECRET: optionalString,
   GOOGLE_OAUTH_REDIRECT_URL: optionalString,
   TLS_ASK_TOKEN: optionalString,
+  // WhatsApp Cloud API (module `whatsapp`, manual mode: the secrets belong to each clinic, in the DB).
+  WHATSAPP_GRAPH_VERSION: optionalString.pipe(
+    z
+      .string()
+      .regex(/^v\d{1,3}\.\d$/, 'use the form v25.0')
+      .optional(),
+  ),
+  WHATSAPP_GRAPH_BASE_URL: optionalString.pipe(z.url({ protocol: /^https?$/ }).optional()),
+  WHATSAPP_FAKE_GATEWAY: booleanFromEnv,
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 
@@ -75,6 +84,12 @@ export interface Env {
   GOOGLE_CLIENT_SECRET: string | undefined;
   GOOGLE_OAUTH_REDIRECT_URL: string | undefined;
   TLS_ASK_TOKEN: string | undefined;
+  /** Graph API version of the WhatsApp Cloud API calls (default `v25.0`). */
+  WHATSAPP_GRAPH_VERSION: string;
+  /** Graph API base URL, without trailing slash (default `https://graph.facebook.com`; tests point it to a mock). */
+  WHATSAPP_GRAPH_BASE_URL: string;
+  /** Development/test only: every WhatsApp account uses the fake gateway (refused in production). */
+  WHATSAPP_FAKE_GATEWAY: boolean;
   LOG_LEVEL: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
 }
 
@@ -83,6 +98,11 @@ export class EnvError extends Error {
     super(message);
     this.name = 'EnvError';
   }
+}
+
+function isHttpsOrLoopback(raw: string): boolean {
+  const url = new URL(raw);
+  return url.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
 }
 
 function decodeKey(raw: string): Buffer | null {
@@ -136,6 +156,13 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
   }
 
   if (e.VAPID_PUBLIC_KEY && !e.VAPID_PRIVATE_KEY) problems.push('VAPID_PRIVATE_KEY is required when VAPID_PUBLIC_KEY is set');
+  if (isProduction && e.WHATSAPP_FAKE_GATEWAY) {
+    problems.push('WHATSAPP_FAKE_GATEWAY must not be enabled in production (it fakes every WhatsApp delivery)');
+  }
+  // The clinics' access tokens travel in the Authorization header: plain http only to a local mock.
+  if (isProduction && e.WHATSAPP_GRAPH_BASE_URL && !isHttpsOrLoopback(e.WHATSAPP_GRAPH_BASE_URL)) {
+    problems.push('WHATSAPP_GRAPH_BASE_URL must use https in production (plain http is accepted only for a loopback mock)');
+  }
 
   if (problems.length > 0) throw new EnvError(`Invalid environment: ${problems.join('; ')}`);
 
@@ -165,6 +192,9 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     GOOGLE_CLIENT_SECRET: e.GOOGLE_CLIENT_SECRET,
     GOOGLE_OAUTH_REDIRECT_URL: e.GOOGLE_OAUTH_REDIRECT_URL,
     TLS_ASK_TOKEN: e.TLS_ASK_TOKEN,
+    WHATSAPP_GRAPH_VERSION: e.WHATSAPP_GRAPH_VERSION ?? 'v25.0',
+    WHATSAPP_GRAPH_BASE_URL: (e.WHATSAPP_GRAPH_BASE_URL ?? 'https://graph.facebook.com').replace(/\/+$/, ''),
+    WHATSAPP_FAKE_GATEWAY: e.WHATSAPP_FAKE_GATEWAY ?? false,
     LOG_LEVEL: e.LOG_LEVEL,
   });
 }

@@ -7,7 +7,8 @@ import { pipeline } from 'node:stream/promises';
 /** Storage backend for file bytes (local disk now; S3-compatible later). Keys use `/` separators. */
 export interface FileStorage {
   put(key: string, data: Buffer | Readable): Promise<void>;
-  get(key: string): Promise<Readable>;
+  /** Object bytes; `range` = inclusive byte offsets (partial reads for audio/video seeking). */
+  get(key: string, range?: { start: number; end: number }): Promise<Readable>;
   delete(key: string): Promise<void>;
   exists(key: string): Promise<boolean>;
   /** Renames an object (used to commit streamed uploads after validation). */
@@ -51,10 +52,10 @@ export class LocalFileStorage implements FileStorage {
     }
   }
 
-  async get(key: string): Promise<Readable> {
+  async get(key: string, range?: { start: number; end: number }): Promise<Readable> {
     const full = this.resolve(key);
     await stat(full); // throws ENOENT before streaming
-    return createReadStream(full);
+    return range ? createReadStream(full, { start: range.start, end: range.end }) : createReadStream(full);
   }
 
   async delete(key: string): Promise<void> {
@@ -91,10 +92,10 @@ export class MemoryFileStorage implements FileStorage {
     this.objects.set(key, Buffer.concat(chunks));
   }
 
-  async get(key: string): Promise<Readable> {
+  async get(key: string, range?: { start: number; end: number }): Promise<Readable> {
     const buf = this.objects.get(key);
     if (!buf) throw Object.assign(new Error(`ENOENT: ${key}`), { code: 'ENOENT' });
-    return Readable.from(buf);
+    return Readable.from(range ? buf.subarray(range.start, range.end + 1) : buf);
   }
 
   async delete(key: string): Promise<void> {

@@ -14,6 +14,7 @@ import { type UserRow, users } from '../db/schema.js';
 import { AppError, Errors } from '../http/errors.js';
 import { requirePermission, requireStaff } from '../http/guards.js';
 import type { ZodFastifyInstance } from '../modules/types.js';
+import { emitPhoneChanged, phoneColumns } from './phone.js';
 import { assertEmailAvailable, inviteUser, staffToDto, tenantLinkBaseUrl } from './service.js';
 
 const staffWrite = requirePermission('staff.write');
@@ -81,7 +82,7 @@ export async function staffRoutes(app: ZodFastifyInstance): Promise<void> {
           role: body.role,
           name: body.name,
           email: body.email,
-          phone: body.phone ?? null,
+          ...phoneColumns(body.phone),
           jobTitle: body.jobTitle ?? null,
           isProfessional: body.isProfessional,
           color: body.color ?? null,
@@ -112,7 +113,7 @@ export async function staffRoutes(app: ZodFastifyInstance): Promise<void> {
       if (body.email !== undefined) patch.email = body.email;
       if (body.role !== undefined) patch.role = body.role;
       if (body.jobTitle !== undefined) patch.jobTitle = body.jobTitle;
-      if (body.phone !== undefined) patch.phone = body.phone;
+      if (body.phone !== undefined) Object.assign(patch, phoneColumns(body.phone));
       if (body.isProfessional !== undefined) patch.isProfessional = body.isProfessional;
       if (body.color !== undefined) patch.color = body.color;
       if (Object.keys(patch).length === 0) return staffToDto(current);
@@ -130,9 +131,10 @@ export async function staffRoutes(app: ZodFastifyInstance): Promise<void> {
         action: 'staff.update',
         entity: 'user',
         entityId: current.id,
-        metadata: { fields: Object.keys(patch) },
+        metadata: { fields: Object.keys(patch).filter((f) => f !== 'phoneE164') },
       });
       await core.events.emit('staff.updated', { tenantId, userId: current.id, updatedBy: request.user.id });
+      if (patch.phoneE164 !== undefined) await emitPhoneChanged(core.events, current, patch.phoneE164 ?? null, request.user.id);
       return staffToDto(row!);
     },
   );

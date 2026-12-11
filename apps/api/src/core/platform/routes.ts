@@ -33,12 +33,13 @@ import {
 } from '@jornada/shared';
 import type { AuditEntry } from '../audit/index.js';
 import { hashPassword } from '../auth/passwords.js';
-import type { CoreContext } from '../context.js';
+import { type CoreContext, createModuleContext } from '../context.js';
 import { type PlatformAdminRow, platformAdmins, tenantModules, tenants, users } from '../db/schema.js';
 import { AppError, Errors } from '../http/errors.js';
 import { etagMatches } from '../http/host.js';
 import { requirePlatformAdmin } from '../http/guards.js';
 import type { ZodFastifyInstance } from '../modules/types.js';
+import { phoneColumns } from '../users/phone.js';
 import { inviteUser } from '../users/service.js';
 import {
   addDomain,
@@ -79,6 +80,19 @@ async function moduleDtos(core: CoreContext, tenantId: string): Promise<Platform
       .where(eq(tenantModules.tenantId, tenantId)),
   ]);
   const updated = new Map(rows.map((r) => [r.key, r.updatedAt]));
+  // Live state of enabled modules (same hook as the bootstrap); a failure only hides it.
+  const live = new Map<string, Record<string, unknown>>();
+  await Promise.all(
+    states.map(async (s) => {
+      const def = core.registry.get(s.key);
+      if (!s.enabled || !def?.publicState) return;
+      try {
+        live.set(s.key, await def.publicState(createModuleContext(core, def.key), tenantId));
+      } catch (err) {
+        core.logger.error({ err, module: def.key }, 'publicState failed');
+      }
+    }),
+  );
   return states.map((s) => {
     const def = core.registry.get(s.key)!;
     return {
@@ -92,6 +106,7 @@ async function moduleDtos(core: CoreContext, tenantId: string): Promise<Platform
       defaults: def.settingsSchema.parse({}) as Record<string, unknown>,
       clinicEditableSettings: [...((def.clinicEditableSettings ?? []) as string[])],
       updatedAt: updated.get(s.key)?.toISOString() ?? null,
+      state: live.get(s.key) ?? null,
     };
   });
 }
@@ -410,7 +425,7 @@ export async function platformRoutes(app: ZodFastifyInstance): Promise<void> {
             role: 'admin',
             name: body.name,
             email: body.email,
-            phone: body.phone?.trim() || null,
+            ...phoneColumns(body.phone),
             jobTitle: 'Administração',
             status: 'invited',
           })

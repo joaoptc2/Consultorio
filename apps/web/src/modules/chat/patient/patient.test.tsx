@@ -149,7 +149,7 @@ describe('patient conversation (/mensagens)', () => {
       routes: { ...ROUTES, 'GET /api/m/chat/me/conversation': patientConversation({ allowAttachments: false, whatsappNotice: null }), 'GET /api/m/chat/me/messages': page([]) },
     });
     expect(await screen.findByText('Fale com a equipe')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Anexar foto ou PDF' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Anexar foto, PDF, áudio ou vídeo' })).not.toBeInTheDocument();
     expect(screen.queryByText('Os avisos também chegam no seu WhatsApp.')).not.toBeInTheDocument();
   });
 

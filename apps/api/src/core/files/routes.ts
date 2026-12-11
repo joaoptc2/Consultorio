@@ -27,6 +27,36 @@ export function contentDisposition(type: 'inline' | 'attachment', fileName: stri
   return `${type}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
 }
 
+/**
+ * Single byte range of a `Range` header (RFC 9110 §14): `bytes=start-end`, `bytes=start-` or
+ * `bytes=-suffix`. Multiple ranges, other units or a stale `If-Range` → null (full response);
+ * a range outside the file → `unsatisfiable` (416).
+ */
+export function parseRange(
+  header: string | undefined,
+  size: number,
+  ifRange?: string | string[],
+  etag?: string,
+): { start: number; end: number } | null | 'unsatisfiable' {
+  if (!header || size <= 0) return null;
+  if (typeof ifRange === 'string' && ifRange !== etag) return null;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!m || (m[1] === '' && m[2] === '')) return null;
+  let start: number;
+  let end: number;
+  if (m[1] === '') {
+    const suffix = Number(m[2]);
+    if (suffix === 0) return 'unsatisfiable';
+    start = Math.max(0, size - suffix);
+    end = size - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
+  }
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start >= size || start > end) return 'unsatisfiable';
+  return { start, end };
+}
+
 function isMultipartRequest(request: FastifyRequest): boolean {
   return (request.headers['content-type'] ?? '').toLowerCase().startsWith('multipart/form-data');
 }
@@ -39,6 +69,13 @@ function isMultipartRequest(request: FastifyRequest): boolean {
  */
 export async function fileRoutes(app: ZodFastifyInstance): Promise<void> {
   const core = app.core;
+
+  /** Allowed types of a purpose declared by its module (`filePurposes`), or the default (images + PDF). */
+  function allowedMimesFor(purpose: string): readonly string[] | undefined {
+    const prefix = purpose.split('.')[0]!;
+    if (!core.registry.has(prefix)) return undefined;
+    return core.registry.get(prefix)?.filePurposes?.[purpose]?.allowedMimes;
+  }
 
   async function resolveOwnership(request: FastifyRequest, fields: Record<string, string>): Promise<{ purpose: string; patientId: string | null }> {
     const parsed = FileUploadFieldsSchema.safeParse({ purpose: fields.purpose, patientId: fields.patientId || undefined });
@@ -105,6 +142,7 @@ export async function fileRoutes(app: ZodFastifyInstance): Promise<void> {
               originalName: filePart.filename,
               mime: filePart.mimetype,
               data: filePart.file as Readable,
+              allowedMimes: allowedMimesFor(owner.purpose),
             });
           } else {
             // Fields after the file: keep the bytes in memory (bounded by UPLOAD_MAX_MB) until we know the purpose.
@@ -122,6 +160,7 @@ export async function fileRoutes(app: ZodFastifyInstance): Promise<void> {
             originalName: buffered.filename,
             mime: buffered.mime,
             data: buffered.data,
+            allowedMimes: allowedMimesFor(owner.purpose),
           });
         }
         if (!saved) throw Errors.validation('Nenhum arquivo enviado.', [{ path: 'file', message: 'Obrigatório' }]);
@@ -174,8 +213,14 @@ export async function fileRoutes(app: ZodFastifyInstance): Promise<void> {
       reply.header('vary', 'Cookie');
       if (etagMatches(request, etag)) return reply.code(304).send();
 
-      const { stream } = await core.files.open(user.tenantId, file.id);
-      if (file.patientId && isStaffRole(user.role) && request.method === 'GET') {
+      const range = parseRange(request.headers.range, file.size, request.headers['if-range'], etag);
+      if (range === 'unsatisfiable') {
+        reply.header('content-range', `bytes */${file.size}`);
+        throw new AppError(416, 'RANGE_NOT_SATISFIABLE', 'Intervalo inválido.');
+      }
+      const { stream } = await core.files.open(user.tenantId, file.id, range ?? undefined);
+      // Audio/video players fetch many ranges: audit the download once (whole file or first range).
+      if (file.patientId && isStaffRole(user.role) && request.method === 'GET' && (!range || range.start === 0)) {
         await core.audit.log({
           ...auditActor(request),
           action: 'file.download',
@@ -186,14 +231,23 @@ export async function fileRoutes(app: ZodFastifyInstance): Promise<void> {
       }
       const download = request.query.download === '1' || request.query.download === 'true';
       reply.header('content-type', file.mime);
-      reply.header('content-length', String(file.size));
+      reply.header('accept-ranges', 'bytes');
+      if (range) {
+        reply.code(206);
+        reply.header('content-range', `bytes ${range.start}-${range.end}/${file.size}`);
+        reply.header('content-length', String(range.end - range.start + 1));
+      } else {
+        reply.header('content-length', String(file.size));
+      }
       reply.header('content-disposition', contentDisposition(download ? 'attachment' : 'inline', fileNameForMime(file.originalName, file.mime)));
       // Files may be previewed in an <iframe>/<img> of the app itself, never run anything.
       reply.header(
         'content-security-policy',
         file.mime === 'application/pdf'
           ? "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; object-src 'self'; frame-ancestors 'self'"
-          : "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox",
+          : /^(audio|video)\//.test(file.mime)
+            ? "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox"
+            : "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox",
       );
       reply.header('x-frame-options', 'SAMEORIGIN');
       return reply.send(stream);

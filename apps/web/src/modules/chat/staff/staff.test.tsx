@@ -180,7 +180,7 @@ describe('team inbox (/painel/mensagens)', () => {
   it('hides the attachment button when the clinic turned attachments off', async () => {
     const first = renderChat(<InboxPage />, { role: 'staff', path: `/painel/mensagens/${IDS.conversation}`, pattern: '/painel/mensagens/*', routes: inboxRoutes() });
     expect(await screen.findByRole('textbox', { name: 'Responder como Ana · Atendimento' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Anexar foto ou PDF' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Anexar foto, PDF, áudio ou vídeo' })).toBeInTheDocument();
     first.unmount();
     renderChat(<InboxPage />, {
       role: 'staff',
@@ -190,7 +190,7 @@ describe('team inbox (/painel/mensagens)', () => {
       chatSettings: { allowAttachments: false },
     });
     expect(await screen.findByRole('textbox', { name: 'Responder como Ana · Atendimento' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Anexar foto ou PDF' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Anexar foto, PDF, áudio ou vídeo' })).not.toBeInTheDocument();
   });
 
   it('shows the empty state of an empty inbox', async () => {

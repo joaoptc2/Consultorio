@@ -7,6 +7,7 @@ export const REDACT_PATHS = [
   'req.headers.cookie',
   'req.headers.authorization',
   'req.headers["x-goog-channel-token"]',
+  'req.headers["x-hub-signature-256"]',
   'res.headers["set-cookie"]',
   'password',
   'newPassword',
@@ -24,14 +25,20 @@ export const REDACT_PATHS = [
   '*.accessToken',
   '*.refresh_token',
   '*.access_token',
+  'appSecret',
+  '*.appSecret',
+  'verifyToken',
+  '*.verifyToken',
 ];
 
 /**
  * Query parameters masked in logged URLs: opaque secrets (tokens, OAuth code/state) and personal
  * data typed in searches (patient names, e-mail, CPF, phone — LGPD data minimization).
  */
-const REDACTED_QUERY_PARAMS = ['token', 'code', 'state', 'q', 'search', 'query', 'email', 'cpf', 'phone', 'name'];
-const REDACTED_QUERY_RE = new RegExp(`([?&](?:${REDACTED_QUERY_PARAMS.join('|')})=)[^&#]+`, 'gi');
+// `hub.verify_token` / `hub.challenge`: WhatsApp webhook handshake (Meta).
+const REDACTED_QUERY_PARAMS = ['token', 'code', 'state', 'q', 'search', 'query', 'email', 'cpf', 'phone', 'name', 'hub.verify_token', 'hub.challenge'];
+const escapeRe = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const REDACTED_QUERY_RE = new RegExp(`([?&](?:${REDACTED_QUERY_PARAMS.map(escapeRe).join('|')})=)[^&#]+`, 'gi');
 
 /** Masks opaque tokens (invite/reset paths, OAuth params) and personal data in query strings before logging. */
 export function redactUrl(url: string | undefined): string | undefined {

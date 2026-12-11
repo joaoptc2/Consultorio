@@ -11,12 +11,12 @@ Complementa `docs/MODULES.md → Módulo chat` (o contrato) com o que foi implem
 - Permissões: `chat.self` (paciente), `chat.read` / `chat.reply` / `chat.assign` (admin, médico, equipe) e
   `chat.quick_replies.manage` (só admin).
 
-## Modelo de dados (`migrations/0000_init.sql`)
+## Modelo de dados (`migrations/0000_init.sql`, `0001_delivery_status.sql`)
 
 | Tabela | Observações |
 | --- | --- |
 | `chat_conversations` | Campos do contrato + `assigned_at`, `last_patient_message_at`, `last_staff_message_at` (para “aguardando resposta”), `auto_reply_at` (janela de 12h), `closed_at`, `closed_by`, `updated_at`. Índices `(tenant_id, last_message_at desc, id desc)` e `(tenant_id, assigned_to)`. |
-| `chat_messages` | Campos do contrato + `kind` (`message`/`auto_reply`), `external_id` (id no provedor externo), `client_id` (idempotência do envio, único por conversa), `metadata` (jsonb), `deleted_by`. `created_at` usa `clock_timestamp()` (microssegundos) e os cursores carregam essa precisão. |
+| `chat_messages` | Campos do contrato + `kind` (`message`/`auto_reply`), `external_id` (id no provedor externo), `client_id` (idempotência do envio, único por conversa), `metadata` (jsonb), `deleted_by`, `delivery_status`/`delivery_updated_at`/`delivery_error` (entrega pelo canal externo; `0001`, com check dos valores e índice único `(tenant_id, channel, external_id)` quando `external_id` não é nulo). `created_at` usa `clock_timestamp()` (microssegundos) e os cursores carregam essa precisão. |
 | `chat_message_files` | `(message_id, file_id)`, `position`; um arquivo só pode estar em uma mensagem. |
 | `chat_quick_replies` | `title`, `body`, `sort_order` (campo `order` no DTO), `created_by`. Máx. 100 por clínica. |
 
@@ -106,7 +106,7 @@ Equipe:
 | Evento | Direção | Payload |
 | --- | --- | --- |
 | `chat:message` | servidor → paciente e `t:<tenant>:staff` | `ChatMessageEvent` (`conversation` resumida só na sala da equipe) |
-| `chat:message:updated` | idem | `ChatMessageEvent` (mensagem apagada) |
+| `chat:message:updated` | idem | `ChatMessageEvent` (mensagem apagada ou status de entrega alterado — `message.delivery`) |
 | `chat:read` | servidor → paciente e equipe | `ChatReadEvent { conversationId, patientId, reader, userId, readAt }` |
 | `chat:conversation` | servidor → equipe | `ChatConversationEvent { change: assigned\|closed\|reopened\|read, conversation }` |
 | `chat:typing` | cliente → servidor | `{ conversationId?, typing }` (paciente omite o id; equipe envia) |
@@ -116,17 +116,42 @@ Equipe:
 
 ## Serviço, eventos e jobs
 
-- `ctx.services.provide('chat')`: `postMessage`, `getUnreadForPatient`, `getConversationIdForPatient`.
-- Evento `chat.message.created { tenantId, conversationId, messageId, patientId, senderType }`.
+- `ctx.services.provide('chat')`: `postMessage`, `getUnreadForPatient`, `getConversationIdForPatient`,
+  `registerChannel`, `receiveInbound`, `setDeliveryStatus`.
+- Eventos `chat.message.created { tenantId, conversationId, messageId, patientId, senderType }` e
+  `chat.conversation.read { tenantId, conversationId, patientId, readBy, at }` (equipe marcou como lida e algo mudou).
 - Jobs: `chat.notify` (3 tentativas, backoff) e `chat.auto-reply` (singleton por conversa).
 
-## Canais e WhatsApp (futuro)
+## Canais externos (WhatsApp e outros)
 
-`channels.ts` define `ChannelAdapter { channel, send(OutboundChatMessage), receive?(payload) }` e o
-`ChannelRegistry` (canal desconhecido → `app`). Um módulo `whatsapp` futuro não importa este módulo: o contrato
-`ChatService` em `core/services/contracts.ts` ganha `registerChannel(adapter)` e `receiveInbound(...)`, que este
-módulo repassa para `ChannelRegistry.register()` e `ChatServiceImpl.receiveInbound()`. Mensagens recebidas por
-WhatsApp mudam o canal da conversa; respostas da equipe saem pelo adaptador do canal e guardam `external_id`.
+`channels.ts` reexporta o contrato de `core/services/contracts.ts` (`ChannelAdapter`, `ChannelOutboundMessage`,
+`ChannelSendResult`) e mantém o `ChannelRegistry`: `app` é fixo (só o sino/push), `register()` recusa `app`,
+`external(channel)` devolve o adaptador registrado ou `null`. Um módulo de canal (ex.: `whatsapp`) não importa
+este módulo: usa `ctx.services.get('chat')`.
+
+- **Saída** (`deliverNotifications`, job `chat.notify`): para mensagem da equipe/sistema com `channel ≠ app` e
+  sem status, chama `adapter.send({ tenantId, conversationId, patient: { id, name, phone, phoneE164 }, message
+  (ChatMessage com anexos), title, preview, readByPatient })`. Resultado → `setDeliveryStatus` (sem adaptador = `skipped`
+  `no_adapter`; exceção = `failed` `adapter_error`; `externalId` sem `status` = `sent`). Depois manda o sino/push do
+  app, a menos que `suppressAppNotification` ou o job tenha `app: false` (resposta automática numa conversa
+  externa). Uma nova tentativa manual do job reenvia o sino, mas não reenvia pelo canal (status já gravado).
+- **Canal da mensagem**: equipe com `via: 'auto'` usa o canal da conversa; `via: 'app'` grava `app`.
+  `postMessage({ notify, external })`: `external` padrão = `notify`; `false` → canal `app` (dá para ligar o
+  status depois com `setDeliveryStatus({ messageId, externalId })` se o canal mandar por conta própria, ex.: um
+  modelo aprovado).
+- **Entrada**: `receiveInbound(tenantId, { patientId, body, fileIds?, externalId?, clientId?, channel })` →
+  `{ conversationId, messageId, created }`. Mesmo caminho do `POST /me/messages` (`receivePatientMessage`): muda o
+  canal da conversa, reabre, notifica a equipe e agenda a resposta automática. Duplicado por `externalId` (pré-checagem
+  + índice único) devolve a mensagem existente com `created: false`. Erros: 404 paciente, 409 `PATIENT_DISABLED`,
+  `MODULE_DISABLED` sem o chat.
+- **Status**: `setDeliveryStatus(tenantId, { channel, messageId?, externalId?, status, at?, reason?, error? })` →
+  `{ messageId, conversationId, status, changed } | null`. `null` = mensagem não encontrada ou do paciente.
+  Atualização condicional por posto (`DELIVERY_STATUS_RANK`: queued 0, skipped 1, sent 2, delivered 3, read 4,
+  failed 5), então webhooks fora de ordem não regridem o status. `externalId` já usado por outra mensagem → 409
+  `EXTERNAL_ID_IN_USE`.
+- **Anexos**: `filePurposes['chat.attachment'].allowedMimes = CHAT_ATTACHMENT_MIME` (imagens, PDF, áudio
+  ogg/mpeg/mp4/aac/amr e vídeo mp4/3gpp). O canal salva mídia recebida com `ctx.files.save({ purpose:
+  'chat.attachment', allowedMimes: CHAT_ATTACHMENT_MIME, ... })`.
 
 ## Dados de demonstração
 

@@ -51,6 +51,8 @@ export const PatientDtoSchema = z.object({
   name: z.string(),
   email: z.string(),
   phone: z.string().nullable(),
+  /** `phone` normalized to E.164 (`+5511988887777`); null when there is no usable number. */
+  phoneE164: z.string().nullable(),
   status: UserStatusSchema,
   birthDate: IsoDate.nullable(),
   cpf: z.string().nullable(),
@@ -101,6 +103,34 @@ export const CreatePatientBodySchema = z.object({
   notes: z.string().trim().max(5000).nullable().optional(),
 });
 export type CreatePatientBody = z.input<typeof CreatePatientBodySchema>;
+
+/**
+ * `GET /api/patients/phone-lookup?phone=&excludeId=` (staff, `patients.read`): normalized number and
+ * other patients of the clinic with the same line (Brazilian mobiles match with or without the 9th
+ * digit). Used by the patient form to show the E.164 number and a duplicate warning before saving.
+ * Audited (`patient.phone_lookup`, never the typed number).
+ */
+export const PatientPhoneLookupQuerySchema = z.object({
+  phone: z.string().trim().max(30),
+  /** The patient being edited (left out of the duplicates). */
+  excludeId: z.uuid().optional(),
+});
+export type PatientPhoneLookupQuery = z.input<typeof PatientPhoneLookupQuerySchema>;
+
+export const PatientPhoneDuplicateSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  status: UserStatusSchema,
+});
+export type PatientPhoneDuplicate = z.infer<typeof PatientPhoneDuplicateSchema>;
+
+export const PatientPhoneLookupResponseSchema = z.object({
+  /** E.164 form of the typed number; null when it is not a usable number. */
+  phoneE164: z.string().nullable(),
+  /** Other patients with the same number (max 10). */
+  duplicates: z.array(PatientPhoneDuplicateSchema),
+});
+export type PatientPhoneLookupResponse = z.infer<typeof PatientPhoneLookupResponseSchema>;
 
 /** `PATCH /api/patients/:id` */
 export const UpdatePatientBodySchema = CreatePatientBodySchema.partial();

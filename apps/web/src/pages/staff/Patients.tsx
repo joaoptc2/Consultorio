@@ -45,7 +45,23 @@ export default function PatientsPage() {
   const urlQ = params.get('q') ?? '';
   const status = parseStatus(params.get('status'));
   const page = Math.max(1, Number(params.get('page')) || 1);
-  const [creating, setCreating] = useState(false);
+  // `?novo=1&nome=&telefone=` opens “Novo paciente” prefilled (e.g. from the WhatsApp unidentified
+  // numbers queue); the params are dropped from the URL once read.
+  const [prefill] = useState(() =>
+    params.get('novo') === '1' ? { name: params.get('nome') ?? '', phone: params.get('telefone') ?? '' } : null,
+  );
+  const [creating, setCreating] = useState(prefill !== null);
+  useEffect(() => {
+    if (!params.has('novo')) return;
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        for (const key of ['novo', 'nome', 'telefone']) next.delete(key);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [params, setParams]);
 
   // Search box: local state, debounced into the URL (keeps history clean with `replace`).
   const [search, setSearch] = useState(urlQ);
@@ -199,7 +215,7 @@ export default function PatientsPage() {
         ) : null}
       </Card>
 
-      {can('patients.write') ? <NewPatientDialog open={creating} onOpenChange={setCreating} /> : null}
+      {can('patients.write') ? <NewPatientDialog open={creating} onOpenChange={setCreating} initial={prefill ?? undefined} /> : null}
     </div>
   );
 }

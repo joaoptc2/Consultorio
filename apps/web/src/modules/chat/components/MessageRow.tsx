@@ -1,5 +1,5 @@
-import { CHAT_DELETE_WINDOW_HOURS, type ChatMessage } from '@jornada/shared';
-import { Clock3, MoreHorizontal, RotateCcw, Trash2, TriangleAlert } from 'lucide-react';
+import { CHAT_DELETE_WINDOW_HOURS, type ChatMessage, type ChatMessageDelivery } from '@jornada/shared';
+import { Check, CheckCheck, Clock3, MoreHorizontal, RotateCcw, Trash2, TriangleAlert } from 'lucide-react';
 import * as RadixMenu from '@radix-ui/react-dropdown-menu';
 import { memo, useState } from 'react';
 import { useT } from '@/core/i18n';
@@ -35,6 +35,60 @@ function pendingAttachments(pending: PendingMessageView): AttachmentView[] {
  */
 const bubbleRadius = (viewer: Viewer, side: Side) =>
   cn(viewer === 'patient' ? 'rounded-[min(1.125rem,var(--jr-radius-card))]' : 'rounded-[min(1rem,var(--jr-radius-card))]', side === 'in' ? 'rounded-bl-[min(0.25rem,var(--jr-radius-card))]' : 'rounded-br-[min(0.25rem,var(--jr-radius-card))]');
+
+const DELIVERY_LABEL_KEYS = {
+  queued: 'chat.delivery.queued',
+  sent: 'chat.delivery.sent',
+  delivered: 'chat.delivery.delivered',
+  read: 'chat.delivery.read',
+} as const;
+
+/**
+ * Delivery through the external channel (staff, outgoing messages): ✓ sent, ✓✓ delivered, ✓✓ in
+ * `info` read, “Falhou” in `danger`, “Só no app” when it was not sent externally (e.g. outside the
+ * 24h window). Icons are decorative; the state is in the accessible label (and the tooltip).
+ */
+export function DeliveryTicks({ delivery, channelLabel }: { delivery: ChatMessageDelivery; channelLabel: string }) {
+  const t = useT();
+  const vars = { channel: channelLabel };
+  if (delivery.status === 'failed') {
+    // The reason (pt-BR text from the channel module, e.g. “Fora da janela de 24 horas…”) and the
+    // provider code go in the tooltip AND in the screen-reader text.
+    const detail = delivery.error?.title || delivery.error?.detail;
+    const code = delivery.error?.code;
+    const reason = [detail, code ? t('chat.delivery.errorCode', { code }) : null].filter(Boolean).join(' ');
+    const label = reason ? `${t('chat.delivery.failedLabel', vars)} ${t('chat.delivery.failedReason', { reason })}` : t('chat.delivery.failedLabel', vars);
+    return (
+      <span className="inline-flex items-center gap-0.5 font-semibold text-danger" title={label} data-delivery="failed">
+        <TriangleAlert className="size-3" aria-hidden="true" />
+        <span aria-hidden="true">{t('chat.delivery.failed')}</span>
+        <span className="sr-only">{label}</span>
+      </span>
+    );
+  }
+  if (delivery.status === 'skipped') {
+    const label = delivery.reason === 'window_closed' ? t('chat.delivery.skippedWindow', vars) : t('chat.delivery.skippedLabel', vars);
+    return (
+      <span className="inline-flex items-center text-text-muted" title={label} data-delivery="skipped">
+        <span aria-hidden="true">{t('chat.delivery.skipped')}</span>
+        <span className="sr-only">{label}</span>
+      </span>
+    );
+  }
+  const label = t(DELIVERY_LABEL_KEYS[delivery.status], vars);
+  const Icon = delivery.status === 'queued' ? Clock3 : delivery.status === 'sent' ? Check : CheckCheck;
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      data-delivery={delivery.status}
+      className={cn('inline-flex items-center', delivery.status === 'read' ? 'text-info' : 'text-text-muted')}
+    >
+      <Icon className="size-3.5" strokeWidth={2.25} aria-hidden="true" />
+    </span>
+  );
+}
 
 /** Kebab with “Apagar mensagem” for the author's own recent messages. */
 function MessageMenu({ onDelete, visible }: { onDelete: () => void; visible: boolean }) {
@@ -119,6 +173,15 @@ export const MessageRow = memo(function MessageRow({
 
   const out = side === 'out';
   const dark = out && !isSystem && !deleted;
+  // External channel (WhatsApp): per-bubble marker, plus delivery ticks for the team's own messages.
+  // A team message that never went out through the channel (skipped: window closed, module off,
+  // no consent…) has no marker — the ticks say “Só no app”; the patient doesn't see the marker
+  // on failed ones either (the message only reached the app).
+  const deliveryStatus = message && message.senderType !== 'patient' ? message.delivery?.status : undefined;
+  const notSentExternally = deliveryStatus === 'skipped' || (viewer === 'patient' && deliveryStatus === 'failed');
+  const external = message && message.channel !== 'app' && !deleted && !notSentExternally ? message.channel : null;
+  const channelLabel = external ? t(`chat.channel.${external}`) : '';
+  const delivery = viewer === 'staff' && message && message.senderType !== 'patient' && !deleted ? (message.delivery ?? null) : null;
   const bubbleClasses = cn(
     'min-w-0 px-[0.9375rem] py-[0.6875rem] text-[0.875rem] leading-5',
     bubbleRadius(viewer, side),
@@ -169,6 +232,15 @@ export const MessageRow = memo(function MessageRow({
         {isPending && !failed ? <Clock3 className="size-3" aria-hidden="true" /> : null}
         {failed ? <TriangleAlert className="size-3.5" aria-hidden="true" /> : null}
         <span>{meta}</span>
+        {external ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <span className="font-semibold" title={t('chat.delivery.via', { channel: channelLabel })}>
+              {channelLabel}
+            </span>
+          </>
+        ) : null}
+        {delivery ? <DeliveryTicks delivery={delivery} channelLabel={channelLabel || t(`chat.channel.${message!.channel}`)} /> : null}
         {message && viewer === 'patient' && isSystem && message.kind === 'auto_reply' ? (
           <span className="sr-only">{t('chat.message.autoReply')}</span>
         ) : null}

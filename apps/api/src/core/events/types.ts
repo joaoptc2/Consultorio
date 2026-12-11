@@ -18,6 +18,29 @@ export interface DomainEvents {
   'staff.created': { tenantId: string; userId: string; createdBy: string | null };
   'staff.updated': { tenantId: string; userId: string; updatedBy: string | null };
   'user.activated': { tenantId: string; userId: string; role: string };
+  /**
+   * An invite was accepted (password created). `extensions` carries the optional fields modules
+   * added to the invite page (web slot `auth.invite.fields`), keyed by module key — each module
+   * validates its own entry. `ip`/`userAgent` serve as consent evidence.
+   */
+  'user.invite.accepted': {
+    tenantId: string;
+    userId: string;
+    role: string;
+    extensions: Record<string, unknown>;
+    ip: string | null;
+    userAgent: string | null;
+    at: string;
+  };
+  /** `users.phone_e164` changed on an update (not on creation). `changedBy` = acting user. */
+  'user.phone.changed': {
+    tenantId: string;
+    userId: string;
+    role: string;
+    phoneE164: string | null;
+    previousPhoneE164: string | null;
+    changedBy: string | null;
+  };
   'tenant.module.changed': { tenantId: string; moduleKey: string; enabled: boolean };
 }
 

@@ -22,6 +22,11 @@ export interface RegisterJobOptions {
   retryBackoff?: boolean;
   /** Max seconds a job may run (default 15 min). */
   expireInSeconds?: number;
+  /**
+   * Seconds a finished job (and its payload) stays in the pg-boss archive (default 7 days). Queues
+   * whose payloads carry message content use a short value (applied when the queue is created).
+   */
+  deleteAfterSeconds?: number;
 }
 
 export interface SendJobOptions {

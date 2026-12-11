@@ -1,4 +1,4 @@
-export type { NavItem, RouteLayoutHandle, SlotName, SlotProps, WebModuleDefinition } from './types';
+export type { AgendaAppointmentReminderSlotProps, AuthInviteFieldsSlotProps, NavItem, PlatformSettingsPanelProps, RouteLayoutHandle, SlotName, SlotProps, WebModuleDefinition } from './types';
 export {
   collectDashboardPanels,
   collectDashboardStats,

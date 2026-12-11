@@ -323,7 +323,13 @@ function PatientDataTab({ patient }: { patient: PatientDto }) {
       <CardHeader title={t('patients.detail.personal')} />
       <form onSubmit={(e) => void submit(e)} noValidate className="flex flex-col gap-5">
         {readOnly ? <Notice tone="neutral">{t('patients.detail.readOnly')}</Notice> : null}
-        <PatientFields form={form} onChange={onChange} errors={errors} disabled={readOnly || update.isPending} />
+        <PatientFields
+          form={form}
+          onChange={onChange}
+          errors={errors}
+          disabled={readOnly || update.isPending}
+          phoneCheck={readOnly ? undefined : { excludeId: patient.id, savedPhone: patient.phone }}
+        />
         {!readOnly ? (
           <div className="flex justify-end gap-3 border-t border-border pt-4">
             {dirty ? (

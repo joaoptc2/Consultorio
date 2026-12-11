@@ -17,14 +17,23 @@ type Step = { kind: 'form' } | { kind: 'invite'; patient: PatientDto; invite: In
  * “Novo paciente”: registers the patient and immediately generates the invite (link + WhatsApp +
  * e-mail), shown in the same dialog so the team can send it right away.
  */
-export function NewPatientDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function NewPatientDialog({
+  open,
+  onOpenChange,
+  initial,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Prefilled fields (e.g. name/phone of an unidentified WhatsApp number, `?novo=1&nome=&telefone=`). */
+  initial?: Partial<PatientFormState>;
+}) {
   const t = useT();
   const tz = useTimezone();
   const navigate = useNavigate();
   const { can } = useAuth();
   const create = useCreatePatient();
   const invite = useInvitePatient();
-  const [form, setForm] = useState<PatientFormState>(EMPTY_PATIENT_FORM);
+  const [form, setForm] = useState<PatientFormState>(() => ({ ...EMPTY_PATIENT_FORM, ...initial }));
   const [errors, setErrors] = useState<FieldErrors<PatientField>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [step, setStep] = useState<Step>({ kind: 'form' });
@@ -139,7 +148,7 @@ export function NewPatientDialog({ open, onOpenChange }: { open: boolean; onOpen
     >
       <form id="new-patient-form" onSubmit={(e) => void submit(e)} noValidate className="flex flex-col gap-4 pt-2">
         {formError ? <Notice tone="danger">{formError}</Notice> : null}
-        <PatientFields form={form} onChange={onChange} errors={errors} disabled={busy} autoFocus />
+        <PatientFields form={form} onChange={onChange} errors={errors} disabled={busy} autoFocus phoneCheck={{}} />
       </form>
     </Dialog>
   );

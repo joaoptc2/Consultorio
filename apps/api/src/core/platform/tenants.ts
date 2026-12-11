@@ -17,6 +17,7 @@ import { type TenantRow, type UserRow, tenantDomains, tenantModules, tenants, us
 import { AppError, Errors } from '../http/errors.js';
 import { normalizeHost } from '../tenancy/resolver.js';
 import { fillTemplate } from '../tenancy/theme.js';
+import { phoneColumns } from '../users/phone.js';
 
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (m) => `\\${m}`);
@@ -307,7 +308,7 @@ export async function createTenant(core: CoreContext, input: CreateTenantInput):
             role: 'admin',
             name: input.admin.name,
             email: input.admin.email.trim().toLowerCase(),
-            phone: input.admin.phone?.trim() || null,
+            ...phoneColumns(input.admin.phone),
             jobTitle: 'Administração',
             status: 'invited',
           })

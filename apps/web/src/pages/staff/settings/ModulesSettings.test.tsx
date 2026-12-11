@@ -74,7 +74,7 @@ describe('Configurações → Módulos (MOD-1)', () => {
 
   it('labels every clinic-editable key of modules that rely on the generic form', () => {
     const ownPage = new Set(collectSettings(webModules).filter((s) => s.editsModuleSettings).map((s) => s.moduleKey));
-    expect([...ownPage].sort()).toEqual(['agenda', 'chat']);
+    expect([...ownPage].sort()).toEqual(['agenda', 'chat', 'whatsapp']);
     const messages = Object.fromEntries(webModules.map((m) => [m.key, m.i18n ?? {}]));
     const unlabeled = items
       .filter((m) => !ownPage.has(m.key))

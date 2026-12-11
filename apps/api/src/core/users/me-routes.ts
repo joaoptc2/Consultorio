@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm';
-import { ChangePasswordBodySchema, MeResponseSchema, OkResponseSchema, UpdateProfileBodySchema } from '@jornada/shared';
+import { ChangePasswordBodySchema, MeResponseSchema, OkResponseSchema, UpdateProfileBodySchema, toE164 } from '@jornada/shared';
 import { auditActor } from '../audit/index.js';
 import { hashPassword, verifyPassword } from '../auth/passwords.js';
 import { buildMeResponse } from '../auth/service.js';
@@ -7,6 +7,7 @@ import { users } from '../db/schema.js';
 import { AppError, Errors } from '../http/errors.js';
 import { requireAuth } from '../http/guards.js';
 import type { ZodFastifyInstance } from '../modules/types.js';
+import { emitPhoneChanged, phoneColumns } from './phone.js';
 
 /** Own profile (`/api/me`) and password change (`/api/me/password`). */
 export async function meRoutes(app: ZodFastifyInstance): Promise<void> {
@@ -24,7 +25,7 @@ export async function meRoutes(app: ZodFastifyInstance): Promise<void> {
       const body = request.body;
       const patch: Partial<typeof users.$inferInsert> = {};
       if (body.name !== undefined) patch.name = body.name;
-      if (body.phone !== undefined) patch.phone = body.phone;
+      if (body.phone !== undefined) Object.assign(patch, phoneColumns(body.phone));
       if (body.avatarFileId !== undefined) {
         if (body.avatarFileId) {
           const file = await core.files.assertCanRead(user, body.avatarFileId);
@@ -38,7 +39,16 @@ export async function meRoutes(app: ZodFastifyInstance): Promise<void> {
         .set(patch)
         .where(and(eq(users.tenantId, user.tenantId), eq(users.id, user.id)))
         .returning();
-      await core.audit.log({ ...auditActor(request), action: 'profile.update', entity: 'user', entityId: user.id, metadata: { fields: Object.keys(patch) } });
+      await core.audit.log({
+        ...auditActor(request),
+        action: 'profile.update',
+        entity: 'user',
+        entityId: user.id,
+        metadata: { fields: Object.keys(patch).filter((f) => f !== 'phoneE164') },
+      });
+      if (patch.phoneE164 !== undefined) {
+        await emitPhoneChanged(core.events, { ...user, phoneE164: toE164(user.phone) }, patch.phoneE164 ?? null, user.id);
+      }
       return buildMeResponse(row!, request.tenant);
     },
   );

@@ -6,7 +6,10 @@ import {
   PatientDtoSchema,
   PatientListQuerySchema,
   PatientListResponseSchema,
+  PatientPhoneLookupQuerySchema,
+  PatientPhoneLookupResponseSchema,
   UpdatePatientBodySchema,
+  toE164,
 } from '@jornada/shared';
 import { auditActor, auditPatientRead, searchAuditMetadata } from '../audit/index.js';
 import { isUniqueViolation, pgErrorConstraint } from '../db/client.js';
@@ -14,8 +17,9 @@ import { patientProfiles, users } from '../db/schema.js';
 import { AppError, Errors } from '../http/errors.js';
 import { requirePermission } from '../http/guards.js';
 import type { ZodFastifyInstance } from '../modules/types.js';
+import { emitPhoneChanged, phoneColumns } from '../users/phone.js';
 import { assertEmailAvailable, inviteUser, tenantLinkBaseUrl } from '../users/service.js';
-import { getPatient, listPatients, patientToDto, patientToListItemDto } from './service.js';
+import { findPatientsByPhone, getPatient, listPatients, patientToDto, patientToListItemDto } from './service.js';
 
 const read = requirePermission('patients.read');
 const write = requirePermission('patients.write');
@@ -56,6 +60,27 @@ export async function patientRoutes(app: ZodFastifyInstance): Promise<void> {
     },
   );
 
+  app.get(
+    '/api/patients/phone-lookup',
+    { onRequest: read, schema: { querystring: PatientPhoneLookupQuerySchema, response: { 200: PatientPhoneLookupResponseSchema } } },
+    async (request) => {
+      const { phone, excludeId } = request.query;
+      const phoneE164 = toE164(phone);
+      const matches = phoneE164
+        ? await findPatientsByPhone(core.db, request.tenant.id, phoneE164, { excludeId, includeDisabled: true, limit: 10 })
+        : [];
+      if (matches.length > 0) {
+        // LGPD: a lookup that reveals other patients is audited like a search (never the number).
+        await auditPatientRead(core.audit, request, {
+          action: 'patient.phone_lookup',
+          entity: 'user',
+          metadata: { resultCount: matches.length, patientIds: matches.map((m) => m.id) },
+        });
+      }
+      return { phoneE164, duplicates: matches.map(({ id, name, status }) => ({ id, name, status })) };
+    },
+  );
+
   app.post(
     '/api/patients',
     { onRequest: write, schema: { body: CreatePatientBodySchema, response: { 201: PatientDtoSchema } } },
@@ -68,7 +93,7 @@ export async function patientRoutes(app: ZodFastifyInstance): Promise<void> {
         patientId = await core.db.transaction(async (tx) => {
           const [user] = await tx
             .insert(users)
-            .values({ tenantId, role: 'patient', name: body.name, email: body.email, phone: body.phone ?? null, status: 'invited' })
+            .values({ tenantId, role: 'patient', name: body.name, email: body.email, ...phoneColumns(body.phone), status: 'invited' })
             .returning({ id: users.id });
           await tx.insert(patientProfiles).values({
             userId: user!.id,
@@ -109,7 +134,7 @@ export async function patientRoutes(app: ZodFastifyInstance): Promise<void> {
       const userPatch: Partial<typeof users.$inferInsert> = {};
       if (body.name !== undefined) userPatch.name = body.name;
       if (body.email !== undefined) userPatch.email = body.email;
-      if (body.phone !== undefined) userPatch.phone = body.phone;
+      if (body.phone !== undefined) Object.assign(userPatch, phoneColumns(body.phone));
       const profilePatch: Partial<typeof patientProfiles.$inferInsert> = {};
       if (body.birthDate !== undefined) profilePatch.birthDate = body.birthDate;
       if (body.cpf !== undefined) profilePatch.cpf = body.cpf;
@@ -129,10 +154,13 @@ export async function patientRoutes(app: ZodFastifyInstance): Promise<void> {
       } catch (err) {
         cpfConflict(err);
       }
-      const fields = [...Object.keys(userPatch), ...Object.keys(profilePatch)];
+      const fields = [...Object.keys(userPatch), ...Object.keys(profilePatch)].filter((f) => f !== 'phoneE164');
       if (fields.length > 0) {
         await core.audit.log({ ...auditActor(request), action: 'patient.update', entity: 'user', entityId: current.user.id, metadata: { fields } });
         await core.events.emit('patient.updated', { tenantId, patientId: current.user.id, updatedBy: request.user.id });
+      }
+      if (userPatch.phoneE164 !== undefined) {
+        await emitPhoneChanged(core.events, current.user, userPatch.phoneE164 ?? null, request.user.id);
       }
       return patientToDto(await load(tenantId, current.user.id));
     },

@@ -47,7 +47,7 @@ function CustomSettingsPanel({
   const dirty = stableStringify(draft) !== stableStringify(module.settings);
   return (
     <div className="flex flex-col gap-4">
-      <Panel tenantId={tenantId} settings={draft} onChange={setDraft} />
+      <Panel tenantId={tenantId} settings={draft} onChange={setDraft} state={module.state ?? null} />
       <div className="flex items-center justify-end gap-2">
         {dirty ? (
           <>

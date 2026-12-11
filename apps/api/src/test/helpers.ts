@@ -25,6 +25,7 @@ import { FakeMailer } from '../core/mail/index.js';
 import type { ApiModuleDefinition } from '../core/modules/types.js';
 import { FakePushSender } from '../core/notifications/push.js';
 import { RecordingRealtime } from '../core/realtime/recording.js';
+import { phoneColumns } from '../core/users/phone.js';
 
 // ------------------------------------------------------------------ shared database
 
@@ -185,7 +186,7 @@ export class TestFactory {
         email: (opts.email ?? `${uniq(role)}@exemplo.test`).toLowerCase(),
         passwordHash: password === null ? null : await cachedHash(password),
         status,
-        phone: opts.phone ?? null,
+        ...phoneColumns(opts.phone),
         jobTitle: opts.jobTitle ?? null,
         isProfessional: opts.isProfessional ?? false,
         color: opts.color ?? null,

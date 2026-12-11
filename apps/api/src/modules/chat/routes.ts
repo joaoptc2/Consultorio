@@ -89,8 +89,7 @@ export async function chatRoutes(app: ZodFastifyInstance, ctx: ModuleContext, ch
     },
     async (request, reply) => {
       const { tenantId, id } = request.user;
-      const { message, created } = await chat.receiveInbound({
-        tenantId,
+      const { message, created } = await chat.receivePatientMessage(tenantId, {
         patientId: id,
         body: request.body.body,
         fileIds: request.body.fileIds,
@@ -195,6 +194,7 @@ export async function chatRoutes(app: ZodFastifyInstance, ctx: ModuleContext, ch
         body: request.body.body,
         fileIds: request.body.fileIds,
         clientId: request.body.clientId ?? null,
+        via: request.body.via,
       });
       return res.code(created ? 201 : 200).send(message);
     },

@@ -89,6 +89,15 @@ Todas editáveis pela clínica (`PUT /api/admin/modules/agenda/settings`). Públ
   `{day}`, `{date}`, `{time}`, `{location}`).
 - **Evento de domínio** `agenda.appointment.changed` em criar/alterar/cancelar/confirmar/remarcar e nas mudanças
   vindas do Google (`fromGoogle: true`). O journey usa para manter data/hora/local da cirurgia do caso.
+- **Evento** `agenda.reminder.sent { tenantId, appointmentId, patientId, startsAt, endsAt, locationName,
+  needsConfirmation, manual, chatMessageId }` a cada lembrete automático (`manual: false`) ou “Lembrar pelo app”
+  (`manual: true`); o link `wa.me` não emite. Um canal externo (WhatsApp) usa para mandar o modelo com os botões.
+- **Botões do canal externo**: escuta `whatsapp.button.reply { tenantId, patientId, payload, at }` (`buttons.ts`).
+  `agenda.confirm:<id>` → `confirm` e `agenda.reschedule:<id>` → `requestReschedule` (mensagem “Pedido de
+  remarcação pelo WhatsApp.”), com as mesmas regras do app (status, horário, `patientCanReschedule`), só para
+  agendamento daquele paciente naquele tenant, com a agenda ligada e o paciente ativo. Recusa = ignorado e logado
+  (nunca lança para o emissor). A auditoria leva `via: 'whatsapp'`; a confirmação responde no chat “Presença
+  confirmada: … Obrigado!” e o eco do pedido de remarcação sai também pelo canal externo (`external: true`).
 - **ICS** (`text/calendar`, RFC 5545): horários em UTC, textos escapados, linhas dobradas em 75 octetos, `SEQUENCE`
   = revisão, `STATUS` TENTATIVE/CONFIRMED/CANCELLED, alarmes conforme `reminderHoursBefore`.
 

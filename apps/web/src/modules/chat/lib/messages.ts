@@ -84,6 +84,8 @@ export interface PendingMessageView {
   createdAt: string;
   status: 'sending' | 'failed';
   error?: string;
+  /** Staff “Responder só pelo app” in a WhatsApp conversation (sent as `via: 'app'`). */
+  via?: 'app';
 }
 
 export type Viewer = 'patient' | 'staff';

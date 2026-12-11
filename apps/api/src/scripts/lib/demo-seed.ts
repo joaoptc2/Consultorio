@@ -7,6 +7,7 @@ import { truncateAllTables } from '../../core/db/maintenance.js';
 import { patientProfiles, tenantDomains, tenantModules, tenants, users } from '../../core/db/schema.js';
 import { upsertPlatformAdmin } from '../../core/platform/service.js';
 import { currentLegalDocuments, recordConsents } from '../../core/privacy/legal.js';
+import { phoneColumns } from '../../core/users/phone.js';
 import { auroraTheme, fadelTheme } from './demo-themes.js';
 
 export const DEMO_PASSWORD = 'demo1234';
@@ -56,6 +57,7 @@ const DEMO_TENANTS: DemoTenant[] = [
         },
       },
       agenda: { enabled: true },
+      whatsapp: { enabled: true },
     },
     staff: [
       { email: 'admin@fadel.demo', name: 'Marta Siqueira', role: 'admin', jobTitle: 'Gestora da clínica', phone: '11990001000' },
@@ -111,6 +113,7 @@ const DEMO_TENANTS: DemoTenant[] = [
       journey: { enabled: true },
       chat: { enabled: false },
       agenda: { enabled: true },
+      whatsapp: { enabled: false },
     },
     staff: [
       { email: 'admin@aurora.demo', name: 'Luciana Freitas', role: 'admin', jobTitle: 'Gestora', phone: '21990002000' },
@@ -241,7 +244,7 @@ export async function seedDemoData(core: CoreContext, opts: SeedOptions = {}): P
         name: s.name,
         email: s.email,
         passwordHash,
-        phone: s.phone ?? null,
+        ...phoneColumns(s.phone),
         jobTitle: s.jobTitle,
         isProfessional: s.isProfessional ?? false,
         color: s.color ?? null,
@@ -251,7 +254,7 @@ export async function seedDemoData(core: CoreContext, opts: SeedOptions = {}): P
     for (const p of t.patients) {
       const [user] = await db
         .insert(users)
-        .values({ tenantId: tenant!.id, role: 'patient', name: p.name, email: p.email, passwordHash, phone: p.phone, status: 'active' })
+        .values({ tenantId: tenant!.id, role: 'patient', name: p.name, email: p.email, passwordHash, ...phoneColumns(p.phone), status: 'active' })
         .returning({ id: users.id });
       await db.insert(patientProfiles).values({ userId: user!.id, tenantId: tenant!.id, birthDate: p.birthDate, consentAt: now });
       // Demo patients are "already activated": they accepted the current terms/privacy (version 1).

@@ -13,7 +13,7 @@ import { vi } from 'vitest';
 import { createQueryClient } from '@/core/api/queryClient';
 import { AuthProvider, useAuth } from '@/core/auth';
 import { I18nProvider } from '@/core/i18n/I18nProvider';
-import { ModulesProvider } from '@/core/modules';
+import { ModulesProvider, type WebModuleDefinition } from '@/core/modules';
 import type { AppBootstrap } from '@/core/tenant/bootstrap';
 import { TenantProvider } from '@/core/tenant/TenantProvider';
 import { ToastProvider } from '@/core/ui';
@@ -63,16 +63,20 @@ export interface RenderOptions {
   routes?: RouteTable;
   /** Overrides of the chat public settings in the bootstrap (e.g. `{ allowAttachments: false }`). */
   chatSettings?: Record<string, unknown>;
+  /** Other (fake) web modules, enabled in the bootstrap — e.g. slot contributions. */
+  extraModules?: WebModuleDefinition[];
 }
 
 export const PATIENT_PERMISSIONS: Permission[] = ['chat.self'];
 export const STAFF_PERMISSIONS: Permission[] = ['chat.read', 'chat.reply', 'chat.assign', 'staff.read', 'patients.read'];
 
 export function renderChat(ui: ReactNode, options: RenderOptions = {}) {
-  const { role = 'patient', permissions = role === 'patient' ? PATIENT_PERMISSIONS : STAFF_PERMISSIONS, path = '/', pattern, routes = {}, chatSettings } = options;
-  const modules = chatSettings
-    ? bootstrap.modules.map((m) => (m.key === 'chat' ? { ...m, settings: { ...m.settings, ...chatSettings } } : m))
-    : bootstrap.modules;
+  const { role = 'patient', permissions = role === 'patient' ? PATIENT_PERMISSIONS : STAFF_PERMISSIONS, path = '/', pattern, routes = {}, chatSettings, extraModules = [] } = options;
+  const modules = [
+    ...(chatSettings ? bootstrap.modules.map((m) => (m.key === 'chat' ? { ...m, settings: { ...m.settings, ...chatSettings } } : m)) : bootstrap.modules),
+    ...extraModules.map((m) => ({ key: m.key, settings: {} })),
+  ];
+  const registered = [chatWebModule, ...extraModules];
   document.cookie = 'jr_s=1; path=/';
   const me = role === 'patient' ? MARIANA : ANA;
   const calls: { method: string; path: string; body: unknown }[] = [];
@@ -117,8 +121,8 @@ export function renderChat(ui: ReactNode, options: RenderOptions = {}) {
   const utils = render(
     <QueryClientProvider client={client}>
       <TenantProvider bootstrap={bootstrap}>
-        <ModulesProvider registered={[chatWebModule]} bootstrapModules={modules}>
-          <I18nProvider modules={[chatWebModule]}>
+        <ModulesProvider registered={registered} bootstrapModules={modules}>
+          <I18nProvider modules={registered}>
             <ToastProvider>
               <MemoryRouter initialEntries={[path]}>
                 <AuthProvider>

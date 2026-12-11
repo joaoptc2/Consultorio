@@ -195,13 +195,28 @@ export function isPdfMime(mime: string | null | undefined): boolean {
   return mime === 'application/pdf';
 }
 
-/** File types accepted by the composer (the API sniffs the real type: images and PDF only). */
-export const ATTACHMENT_ACCEPT = 'image/*,application/pdf';
+export function isAudioMime(mime: string | null | undefined): boolean {
+  return Boolean(mime && /^audio\//i.test(mime));
+}
 
-/** True for files the API will accept (images or PDF), by declared type or extension. */
+export function isVideoMime(mime: string | null | undefined): boolean {
+  return Boolean(mime && /^video\//i.test(mime));
+}
+
+/**
+ * File types accepted by the composer. The API sniffs the real type: images, PDF, audio
+ * (OGG/Opus, MP3, M4A/AAC, AMR) and video (MP4, 3GP) — `CHAT_ATTACHMENT_MIME`.
+ */
+export const ATTACHMENT_ACCEPT =
+  'image/*,application/pdf,audio/ogg,audio/opus,audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,audio/aac,audio/amr,video/mp4,video/3gpp,.ogg,.opus,.mp3,.m4a,.aac,.amr,.mp4,.3gp';
+
+const ACCEPTED_MEDIA_TYPES = new Set(['audio/ogg', 'audio/opus', 'audio/mpeg', 'audio/mp3', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/amr', 'video/mp4', 'video/3gpp']);
+
+/** True for files the API will accept (images, PDF, audio, video), by declared type or extension. */
 export function isAcceptedAttachment(file: { type: string; name: string }): boolean {
-  if (file.type.startsWith('image/') || file.type === 'application/pdf') return true;
-  return /\.(png|jpe?g|gif|webp|heic|heif|pdf)$/i.test(file.name);
+  const type = file.type.toLowerCase().split(';')[0]!.trim();
+  if (type.startsWith('image/') || type === 'application/pdf' || ACCEPTED_MEDIA_TYPES.has(type)) return true;
+  return /\.(png|jpe?g|gif|webp|heic|heif|pdf|ogg|opus|mp3|m4a|aac|amr|mp4|3gp)$/i.test(file.name);
 }
 
 // ------------------------------------------------------------------------------------ ids

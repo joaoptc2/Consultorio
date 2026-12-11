@@ -9,10 +9,12 @@
  *
  * Mounted at `/api/m/agenda` (patient `/me/*`, team, admin catalog and Google settings) and
  * `/api/m/agenda/public/google/{callback,webhook}`. Provides the `agenda` service
- * (core/services/contracts.ts) and emits `agenda.appointment.changed`.
+ * (core/services/contracts.ts), emits `agenda.appointment.changed` / `agenda.reminder.sent` and
+ * listens to `whatsapp.button.reply` (`agenda.confirm:<id>` / `agenda.reschedule:<id>`).
  */
 import { AGENDA_CLINIC_EDITABLE_SETTINGS, type AgendaPublicSettings, type AgendaSettings, AgendaSettingsSchema } from '@jornada/shared';
 import { type ModuleContext, defineModule } from '../../core/modules/types.js';
+import { handleAgendaButtonReply } from './buttons.js';
 import { AGENDA_JOBS, type PullJobData, type PushJobData, type WatchJobData } from './google/sync.js';
 import { anonymizeAgendaPatient, exportAgendaPatientData } from './privacy.js';
 import { registerAdminRoutes } from './routes/admin.js';
@@ -104,6 +106,10 @@ export function createAgendaModule(opts: AgendaModuleOptions = {}) {
     onReady: async (ctx) => {
       const rt = runtimeFor(ctx);
       ctx.services.provide('agenda', createAgendaService(ctx));
+      // Quick replies of the reminder template sent by an external channel (WhatsApp).
+      ctx.events.on('whatsapp.button.reply', async (event) => {
+        await handleAgendaButtonReply(ctx, rt.appointments, event);
+      });
       await registerJobs(ctx, rt);
     },
     seedDemo: async (ctx, tenant) => {
