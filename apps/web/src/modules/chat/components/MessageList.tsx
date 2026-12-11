@@ -40,8 +40,8 @@ export function DaySeparator({ label }: { label: DayLabel }) {
   const t = useT();
   const text = label.kind === 'today' ? t('chat.day.today') : label.kind === 'yesterday' ? t('chat.day.yesterday') : label.text;
   return (
-    <div className="mb-3 mt-6 flex justify-center first:mt-0" role="separator" aria-label={text}>
-      <span className="eyebrow text-text-muted" aria-hidden="true">
+    <div className="mb-0.5 mt-6 flex justify-center first:mt-0" role="separator" aria-label={text}>
+      <span className="eyebrow text-[0.625rem] text-text-muted" aria-hidden="true">
         {text}
       </span>
     </div>
@@ -61,7 +61,7 @@ function ListSkeleton({ viewer }: { viewer: Viewer }) {
       {rows.map((row, i) => (
         <div key={i} className={cn('flex flex-col gap-1.5', row.side === 'out' ? 'items-end' : 'items-start')}>
           {viewer === 'patient' && row.side === 'in' ? <Skeleton className="h-3 w-28" /> : null}
-          <Skeleton className={cn('rounded-[1.125rem]', row.w, row.h)} />
+          <Skeleton className={cn('rounded-[1.125rem]!', row.w, row.h)} />
           <Skeleton className="h-2.5 w-10" />
         </div>
       ))}

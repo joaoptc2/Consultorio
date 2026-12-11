@@ -6,6 +6,7 @@
  */
 import { z } from 'zod';
 import {
+  JOURNEY_CASE_STATUS_LABELS,
   JourneyApplyTemplateBodySchema,
   JourneyAttachFilesBodySchema,
   JourneyCaseDetailDtoSchema,
@@ -19,6 +20,7 @@ import {
   JourneyCaseTaskUpdateBodySchema,
   JourneyCreateCaseBodySchema,
   JourneyPatientCasesResponseSchema,
+  JourneyPatientSummaryResponseSchema,
   JourneyReorderBodySchema,
   JourneyReorderTasksBodySchema,
   JourneyReviewExamBodySchema,
@@ -88,6 +90,33 @@ export async function registerStaffRoutes(app: ZodFastifyInstance, domain: Journ
       const tenantId = request.user.tenantId;
       await domain.requirePatient(tenantId, request.params.patientId);
       return domain.patientCases(tenantId, request.params.patientId);
+    },
+  );
+
+  /**
+   * Summary of the patient's active case for the web slot `patient.summary` (chat, agenda, patient
+   * record). Same data as the `journey` service + phase key/postOpDay; `{ summary: null }` without
+   * an active case. Not audited: it shows what the case list already shows.
+   */
+  app.get(
+    '/patients/:patientId/summary',
+    { onRequest: read, schema: { params: PatientParams, response: { 200: JourneyPatientSummaryResponseSchema } } },
+    async (request) => {
+      const tenantId = request.user.tenantId;
+      const { patientId } = request.params;
+      const cases = await domain.patientCases(tenantId, patientId);
+      const current = cases.currentCaseId ? cases.items.find((c) => c.id === cases.currentCaseId) : undefined;
+      const summary = current ? (await domain.summaries(tenantId, [patientId])).get(patientId) : undefined;
+      if (!current || !summary || summary.caseId !== current.id) return { summary: null };
+      return {
+        summary: {
+          ...summary,
+          statusLabel: JOURNEY_CASE_STATUS_LABELS[summary.status],
+          phase: current.phase,
+          phaseLabel: current.phase.label,
+          phaseTone: current.phase.tone,
+        },
+      };
     },
   );
 

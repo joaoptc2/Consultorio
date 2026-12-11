@@ -29,13 +29,12 @@ function pendingAttachments(pending: PendingMessageView): AttachmentView[] {
   return pending.files.map((f) => ({ id: f.localId, name: f.name, mime: f.mime, size: f.size, url: f.previewUrl, progress: f.progress }));
 }
 
+/**
+ * Bubble corners (prototypes 3 and 7): rounded everywhere except the bottom corner on the sender's
+ * side (incoming → bottom-left, own → bottom-right), where the time/meta line sits.
+ */
 const bubbleRadius = (viewer: Viewer, side: Side) =>
-  viewer === 'patient'
-    ? // Patient app (prototype 3): the corner next to the sender label / the screen edge is tight.
-      side === 'in'
-      ? 'rounded-[1.125rem] rounded-tl-[0.3125rem]'
-      : 'rounded-[1.125rem] rounded-br-[0.3125rem]'
-    : 'rounded-[1rem]';
+  cn(viewer === 'patient' ? 'rounded-[1.125rem]' : 'rounded-[1rem]', side === 'in' ? 'rounded-bl-[0.25rem]' : 'rounded-br-[0.25rem]');
 
 /** Kebab with “Apagar mensagem” for the author's own recent messages. */
 function MessageMenu({ onDelete, visible }: { onDelete: () => void; visible: boolean }) {
@@ -121,7 +120,7 @@ export const MessageRow = memo(function MessageRow({
   const out = side === 'out';
   const dark = out && !isSystem && !deleted;
   const bubbleClasses = cn(
-    'min-w-0 px-[0.9375rem] py-3 text-[0.9375rem] leading-[1.3125rem]',
+    'min-w-0 px-[0.9375rem] py-[0.6875rem] text-[0.875rem] leading-5',
     bubbleRadius(viewer, side),
     deleted
       ? 'border border-dashed border-border bg-transparent text-text-muted'
@@ -136,11 +135,15 @@ export const MessageRow = memo(function MessageRow({
 
   return (
     <div
-      className={cn('flex flex-col', out ? 'items-end' : 'items-start', groupStart ? 'mt-3 first:mt-0' : 'mt-1.5')}
+      className={cn(
+        'flex flex-col',
+        out ? 'items-end' : 'items-start',
+        groupStart ? (viewer === 'patient' ? 'mt-3 first:mt-0' : 'mt-3.5 first:mt-0') : 'mt-2',
+      )}
       data-message-id={message?.id}
       onClick={deletable ? () => setActive((v) => !v) : undefined}
     >
-      {label ? <p className="mb-1.5 px-1 text-[0.8125rem] font-semibold leading-tight text-text-muted">{label}</p> : null}
+      {label ? <p className="mb-1 px-1 text-[0.6875rem] font-semibold leading-tight text-text-muted">{label}</p> : null}
       <div className={cn('group flex w-full items-end gap-1', out ? 'justify-end' : 'justify-start')}>
         {deletable && out ? <MessageMenu visible={active} onDelete={() => onDelete!(message!)} /> : null}
         <div className={cn('flex min-w-0 flex-col', viewer === 'patient' ? 'max-w-[80%]' : 'max-w-[85%] md:max-w-[70%]', out ? 'items-end' : 'items-start')}>
@@ -159,7 +162,7 @@ export const MessageRow = memo(function MessageRow({
       </div>
       <p
         className={cn(
-          'mt-1.5 flex items-center gap-1 px-1 text-xs leading-tight',
+          'mt-1.5 flex items-center gap-1 px-1 text-[0.625rem] leading-tight',
           failed ? 'font-semibold text-danger' : 'text-text-muted',
         )}
       >

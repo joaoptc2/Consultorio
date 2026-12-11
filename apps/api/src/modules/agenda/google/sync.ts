@@ -334,25 +334,28 @@ export class GoogleSync {
     try {
       // 1. Remove the mirror event (cancelled, no calendar anymore, or moved to another calendar).
       if (row.googleEventId && row.googleCalendarId && (cancelled || !target || calendarChanged)) {
-        const conn =
-          target && target.link.googleCalendarId === row.googleCalendarId ? target.conn : await this.connectionForCalendar(tenantId, row.googleCalendarId);
-        if (conn) {
-          try {
-            await this.call(conn, (auth) => this.gateway.deleteEvent(auth, row.googleCalendarId!, row.googleEventId!));
-          } catch (err) {
-            if (!(err instanceof GoogleApiError && (err.notFound || err.gone))) throw err;
-          }
-          await this.db.update(a).set({ googleEventId: null, googleCalendarId: null, googleEtag: null, googleSyncedAt: now }).where(where);
-          row.googleEventId = null;
-          row.googleCalendarId = null;
-        } else if (!target) {
+        const oldCalendarId = row.googleCalendarId;
+        const linked =
+          target && target.link.googleCalendarId === oldCalendarId ? target.conn : await this.connectionForCalendar(tenantId, oldCalendarId);
+        // After a relink the new link's account usually still reaches the old calendar.
+        const conn = linked ?? target?.conn ?? null;
+        if (!conn) {
           // Calendar unlinked/disconnected: the event stays in Google and the reference is kept, so
           // linking the same calendar again updates it instead of creating a duplicate.
           await this.finishPush(tenantId, row.id, row.revision, 'disabled', now);
           return;
-        } else {
-          this.ctx.logger.warn({ appointmentId, calendarId: row.googleCalendarId }, 'agenda: old google calendar unreachable, event left there');
         }
+        try {
+          await this.call(conn, (auth) => this.gateway.deleteEvent(auth, oldCalendarId, row.googleEventId!));
+        } catch (err) {
+          const gone = err instanceof GoogleApiError && (err.notFound || err.gone);
+          const unreachable = !linked && err instanceof GoogleApiError && err.status === 403;
+          if (!gone && !unreachable) throw err;
+          if (!linked) this.ctx.logger.warn({ appointmentId, calendarId: oldCalendarId }, 'agenda: old google calendar unreachable, event may be left there');
+        }
+        await this.db.update(a).set({ googleEventId: null, googleCalendarId: null, googleEtag: null, googleSyncedAt: now }).where(where);
+        row.googleEventId = null;
+        row.googleCalendarId = null;
       }
       if (cancelled || !target) {
         await this.finishPush(tenantId, row.id, row.revision, cancelled ? 'synced' : 'disabled', now);

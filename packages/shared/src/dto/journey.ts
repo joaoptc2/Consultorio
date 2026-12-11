@@ -427,6 +427,34 @@ export const JourneyPatientCasesResponseSchema = z.object({
 });
 export type JourneyPatientCasesResponse = z.infer<typeof JourneyPatientCasesResponseSchema>;
 
+/**
+ * `GET /patients/:patientId/summary` — clinical summary of the patient's ACTIVE case (slot
+ * `patient.summary`, chat sidebar, agenda detail). Same fields as the core `JourneyPatientSummary`
+ * contract plus `statusLabel` and the computed `phase` (key/label/tone/postOpDay). Not audited
+ * (same data as the case list); the full case detail (`GET /cases/:id`) is.
+ */
+export const JourneyPatientSummaryDtoSchema = z.object({
+  caseId: z.uuid(),
+  procedureName: z.string(),
+  surgeonId: z.uuid().nullable(),
+  surgeonName: z.string().nullable(),
+  surgeryAt: IsoDateTime.nullable(),
+  admissionTime: z.string().nullable(),
+  location: z.string().nullable(),
+  status: JourneyCaseStatusSchema,
+  statusLabel: z.string(),
+  phase: JourneyPhaseSchema,
+  phaseLabel: z.string(),
+  phaseTone: JourneyToneSchema,
+  /** e.g. "Hemograma e coagulograma"; null when nothing is pending. */
+  pendingLabel: z.string().nullable(),
+  nextStep: z.string().nullable(),
+});
+export type JourneyPatientSummaryDto = z.infer<typeof JourneyPatientSummaryDtoSchema>;
+
+export const JourneyPatientSummaryResponseSchema = z.object({ summary: JourneyPatientSummaryDtoSchema.nullable() });
+export type JourneyPatientSummaryResponse = z.infer<typeof JourneyPatientSummaryResponseSchema>;
+
 export const JourneyCaseDetailDtoSchema = z.object({
   id: z.uuid(),
   patient: z.object({

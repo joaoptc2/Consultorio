@@ -184,7 +184,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
-    if (!canSend) return;
+    if (!canSend) {
+      // The send button stays dark like the prototype (aria-disabled): an empty send focuses the field.
+      if (!disabled) textareaRef.current?.focus({ preventScroll: true });
+      return;
+    }
     // The pending message keeps its own previews: hand over the File objects only.
     filesRef.current.forEach(revokeDraft);
     onSend(text, files.map((f) => f.file));
@@ -233,7 +237,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         type="button"
         onClick={() => fileInputRef.current?.click()}
         disabled={disabled || files.length >= CHAT_MAX_ATTACHMENTS}
-        className={cn('flex shrink-0 items-center justify-center rounded-full text-text transition-colors disabled:opacity-50', extra)}
+        className={cn('flex shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-50', extra)}
         aria-label={t('chat.composer.attach')}
         title={t('chat.composer.attach')}
       >
@@ -260,7 +264,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       disabled={disabled}
       maxLength={CHAT_MESSAGE_MAX_LENGTH + 200}
       enterKeyHint={variant === 'patient' ? 'enter' : 'send'}
-      className="block max-h-[8.25rem] min-h-11 w-full resize-none bg-transparent px-[1.0625rem] py-[0.6875rem] text-[0.9375rem] leading-[1.375rem] text-text outline-none placeholder:text-text-muted disabled:cursor-not-allowed"
+      // 16px typed text avoids the iOS zoom-on-focus; the placeholder keeps the prototype size.
+      className="block max-h-[8.25rem] min-h-11 w-full resize-none bg-transparent px-[1.0625rem] py-[0.6875rem] text-base leading-[1.375rem] text-text outline-none placeholder:truncate placeholder:text-[0.875rem] placeholder:text-text-muted disabled:cursor-not-allowed"
     />
   );
 
@@ -329,12 +334,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         {filesRow}
         {feedback}
         <div className="flex items-end gap-2">
-          {attachButton('size-11 border border-border bg-surface hover:bg-surface-muted')}
+          {attachButton('size-11 border border-border bg-surface text-text hover:bg-surface-muted')}
           <div className={pillClasses}>{textarea}</div>
           <button
             type="submit"
-            disabled={!canSend}
-            className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-fg transition-opacity hover:opacity-90 disabled:opacity-60"
+            disabled={disabled}
+            aria-disabled={!canSend || undefined}
+            className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-fg transition-opacity hover:opacity-90 disabled:opacity-60 aria-disabled:hover:opacity-100"
             aria-label={t('chat.composer.send')}
           >
             <Send className="size-[1.375rem] -translate-x-px translate-y-px" strokeWidth={1.75} aria-hidden="true" />
@@ -345,7 +351,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   }
 
   return (
-    <form onSubmit={submit} className={cn('shrink-0 border-t border-border bg-surface px-4 pb-4 pt-3.5', className)}>
+    <form onSubmit={submit} className={cn('shrink-0 border-t border-border bg-surface px-4 pb-4 pt-3', className)}>
       {fileInput}
       {quickReplies && quickReplies.length > 0 ? (
         <div className="scrollbar-none -mx-4 mb-2.5 flex gap-1.5 overflow-x-auto px-4" role="group" aria-label={t('chat.quickReplies.label')}>
@@ -357,7 +363,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               onClick={() => insertText(fillQuickReply ? fillQuickReply(reply.body) : reply.body)}
               title={reply.body}
               aria-label={t('chat.quickReplies.insert', { title: reply.title })}
-              className="h-9 shrink-0 whitespace-nowrap rounded-full border-[1.5px] border-border bg-surface px-[0.8125rem] text-[0.875rem] font-semibold text-text transition-colors hover:border-text/30 hover:bg-surface-muted disabled:opacity-50"
+              className="h-[2.125rem] shrink-0 whitespace-nowrap rounded-full border-[1.5px] border-border bg-surface px-3 text-[0.75rem] font-semibold text-text transition-colors hover:border-text/30 hover:bg-surface-muted disabled:opacity-50"
             >
               {reply.title}
             </button>
@@ -366,15 +372,16 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       ) : null}
       {filesRow}
       {feedback}
-      <div className="flex items-end gap-2.5">
+      <div className="flex items-end gap-2">
         <div className={pillClasses}>
           {textarea}
           {attachButton('mb-1 mr-1 size-9 text-text-muted hover:bg-surface-muted hover:text-text')}
         </div>
         <button
           type="submit"
-          disabled={!canSend}
-          className="inline-flex h-11 shrink-0 items-center justify-center rounded-control bg-primary px-[1.375rem] text-[0.9375rem] font-bold text-primary-fg transition-opacity hover:opacity-90 disabled:opacity-60"
+          disabled={disabled}
+          aria-disabled={!canSend || undefined}
+          className="inline-flex h-11 shrink-0 items-center justify-center rounded-control bg-primary px-5 text-[0.8125rem] font-bold text-primary-fg transition-opacity hover:opacity-90 disabled:opacity-60 aria-disabled:hover:opacity-100"
         >
           {t('chat.composer.sendLabel')}
         </button>

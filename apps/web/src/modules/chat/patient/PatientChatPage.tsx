@@ -94,10 +94,10 @@ export default function PatientChatPage() {
       }}
     >
       <header className="shrink-0 bg-primary pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-safe text-primary-fg">
-        <div className="flex items-center gap-3 py-5">
+        <div className="flex items-center gap-3 pb-4 pt-6">
           <Link
             to="/"
-            className="-ml-1 flex size-11 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-primary-fg/10"
+            className="flex size-11 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-primary-fg/10"
             aria-label={t('chat.patient.back')}
           >
             <ChevronLeft className="size-6" strokeWidth={2} aria-hidden="true" />
@@ -109,8 +109,8 @@ export default function PatientChatPage() {
             {initials}
           </span>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-[1.0625rem] font-bold leading-snug">{teamName}</h1>
-            <p className="truncate text-[0.875rem] leading-snug text-primary-fg/70" aria-live="polite">
+            <h1 className="truncate text-[0.9375rem] font-bold leading-snug">{teamName}</h1>
+            <p className="truncate text-[0.75rem] leading-snug text-primary-fg/70" aria-live="polite">
               {teamTyping ? t('chat.patient.teamTyping') : hoursLabel}
             </p>
           </div>
@@ -118,8 +118,8 @@ export default function PatientChatPage() {
       </header>
 
       {notice ? (
-        <div className="flex shrink-0 items-center gap-2.5 bg-success-soft px-5 py-2.5 text-[0.875rem] leading-snug text-success">
-          <MessageCircle className="size-5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+        <div className="flex shrink-0 items-center gap-2.5 bg-success-soft px-[1.125rem] py-2.5 text-[0.75rem] leading-[1.0625rem] text-success">
+          <MessageCircle className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
           <p className="min-w-0">{notice}</p>
         </div>
       ) : null}

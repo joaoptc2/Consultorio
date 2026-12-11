@@ -1,4 +1,4 @@
-# Módulo `chat` — Mensagens (API)
+# Módulo `chat` — Mensagens (API e Web)
 
 Complementa `docs/MODULES.md → Módulo chat` (o contrato) com o que foi implementado na API. Código em
 `apps/api/src/modules/chat/`, DTOs em `packages/shared/src/dto/chat.ts` (tudo prefixado `Chat`/`CHAT_`).
@@ -134,3 +134,34 @@ WhatsApp mudam o canal da conversa; respostas da equipe saem pelo adaptador do c
 Fernanda) com horários relativos ao dia da carga no fuso da clínica — 5 aguardando resposta, 3 com mensagens
 não lidas pela equipe (Carla, Juliana, Beatriz). Nada fica no futuro: se a carga roda cedo, a conversa é
 deslocada para terminar 2 min antes. Tudo pelo canal `app`.
+
+## Web (`apps/web/src/modules/chat/`)
+
+Registro em `index.tsx` (`defineWebModule`). Todas as telas são carregadas sob demanda; textos em `i18n.ts`
+(chaves `chat.*`, cobertas por teste que acusa chave faltando ou sem uso).
+
+| Superfície | Onde | O que faz |
+| --- | --- | --- |
+| Aba do paciente "Mensagens" | `patient.tabs` (ordem 20) | Badge = mensagens da equipe não lidas (`GET /me/unread-count`). |
+| `/mensagens` | `patient/PatientChatPage.tsx` | Tela cheia (`hideTabBar`, `fullBleed`): cabeçalho escuro com voltar, iniciais e nome da equipe e horário (`subtitle` da API); faixa do WhatsApp (se ligada); separadores de dia; bolhas com "Nome · Cargo" e anexos (miniaturas de imagem e chips de PDF); composer com clipe, campo em pílula e botão redondo. Envio otimista com repetir em caso de falha, rolagem infinita para cima, tempo real, marca como lida (com debounce) e indicador "digitando". |
+| Bloco da Home | `patient.homeSections` | Só aparece quando há mensagens não lidas. |
+| Menu "Mensagens" da equipe | `staff.nav` (`chat.read`) | Badge = conversas com mensagem não lida pela equipe. |
+| `/painel/mensagens/*` | `staff/InboxPage.tsx` | Três colunas: lista (busca e menu de filtros com contagens, pílula do filtro ativo), conversa (chips de resposta rápida com `{nome}` preenchido, "Responder como {nome} · {cargo}", encerrar e reabrir) e coluna do paciente (`Slot patient.summary`, `Slot patient.actions`, "Encaminhar ao médico", abrir ficha). Abaixo de `xl` a coluna do paciente vira Sheet; no celular a lista e a conversa ficam empilhadas (`/painel/mensagens/:id`, `/painel/mensagens/:id/paciente`). |
+| KPI "Mensagens sem resposta" | `staff.dashboardStats` (ordem 40) | `GET /stats`. |
+| Ação "Abrir conversa" | slot `patient.actions` | Some dentro da própria caixa de entrada. |
+| Aba "Mensagens" da ficha | `staff.patientTabs` | Conversa compacta do paciente (`GET /patients/:id/conversation` cria se não existir). |
+| `/painel/configuracoes/mensagens` | `settings/ChatSettingsPage.tsx` | Respostas rápidas (CRUD e ordem, `chat.quick_replies.manage`) e configurações do módulo (`clinic.settings.manage`): nome da equipe, horário de atendimento por dia, aviso do WhatsApp e resposta automática fora do horário. Salva só o que mudou, valida antes de enviar e leva o foco ao primeiro erro (local ou da API). |
+| Painel da plataforma | `platform.settingsPanel` | Edição das configurações do chat de uma clínica pelo superadmin. |
+
+Dados e tempo real:
+
+- Chaves TanStack sempre `['chat', ...]` (`chatKeys` em `api.ts`); caminhos via `moduleApi('chat', ...)`.
+- Configurações lidas e gravadas pelas rotas do core (`GET /api/admin/modules`, `PUT /api/admin/modules/chat/settings`);
+  equipe para encaminhamento em `GET /api/staff`; anexos sobem por `POST /api/files` (`purpose: chat.attachment`).
+- Eventos `CHAT_SOCKET_EVENTS` (`message`, `messageUpdated`, `read`, `typing`, `conversation`) atualizam o cache
+  direto; após reconexão as consultas do chat são revalidadas.
+- Módulo desligado (ex.: Clínica Aurora): nada é registrado no menu, nas abas, no KPI ou nos slots, e a API
+  responde `403 MODULE_DISABLED`.
+
+Testes em `*.test.ts(x)` ao lado do código (Vitest + Testing Library, socket simulado em `test/render.tsx`).
+Capturas de tela da verificação em `docs/screenshots/chat/`.

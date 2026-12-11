@@ -592,7 +592,8 @@ export class AppointmentService {
     if (changed.length === 0) return toStaffDto(current);
     set.updatedBy = actor.id;
     set.revision = row.revision + 1;
-    const affectsGoogle = changed.some((c) => c !== 'notes' && c !== 'patientNotes' && c !== 'caseId') || changed.includes('patientNotes');
+    // Internal notes, patient notes and the journey link never reach the Google event.
+    const affectsGoogle = changed.some((c) => c !== 'notes' && c !== 'patientNotes' && c !== 'caseId');
     if (affectsGoogle) set.syncState = row.googleEventId ? 'pending' : await this.google.initialSyncState(tenantId, professionalId);
 
     await this.db.transaction(async (tx) => {
@@ -981,7 +982,21 @@ export class AppointmentService {
    * start time (log table; a reschedule re-arms them). When several moments passed at once only the
    * latest is sent.
    */
+  /** Cron `agenda.reminders`: every tenant with the module enabled (failures isolated per tenant). */
+  async runRemindersForAllTenants(now = new Date()): Promise<number> {
+    let sent = 0;
+    for (const tenantId of await this.ctx.modules.enabledTenants('agenda')) {
+      try {
+        sent += await this.runReminders(tenantId, now);
+      } catch (err) {
+        this.ctx.logger.error({ err, tenantId }, 'agenda reminders failed for tenant');
+      }
+    }
+    return sent;
+  }
+
   async runReminders(tenantId: string, now = new Date()): Promise<number> {
+    if (!(await this.ctx.modules.isEnabled(tenantId, 'agenda'))) return 0;
     const settings = await this.settings(tenantId);
     const hours = [...settings.reminderHoursBefore].sort((x, y) => x - y);
     if (hours.length === 0) return 0;
@@ -1107,6 +1122,11 @@ export class AppointmentService {
     const delta = startsAt.getTime() - row.startsAt.getTime();
     let status = row.status as AgendaAppointmentStatus;
     if (row.patientId && view.requiresConfirmation && (status === 'confirmed' || status === 'reschedule_requested')) status = 'pending_confirmation';
+    // The new times came from Google. Something still has to go back when the status changed
+    // (title/description/tentative) or a local edit was waiting to be pushed (the patch then carries
+    // Google's times plus the local fields — Google wins on time, the app on everything else).
+    const statusChanged = status !== row.status;
+    const needsPush = statusChanged || row.syncState === 'pending' || row.syncState === 'error';
     await this.db.transaction(async (tx) => {
       await tx
         .update(agendaAppointments)
@@ -1118,8 +1138,10 @@ export class AppointmentService {
           confirmedAt: status === 'pending_confirmation' ? null : row.confirmedAt,
           googleEtag: etag,
           googleSyncedAt: now,
-          syncState: 'synced',
+          syncState: needsPush ? 'pending' : 'synced',
           syncError: null,
+          syncAttempts: 0,
+          syncNextAt: null,
           revision: row.revision + 1,
         })
         .where(and(eq(agendaAppointments.tenantId, tenantId), eq(agendaAppointments.id, row.id)));
@@ -1139,6 +1161,7 @@ export class AppointmentService {
       await this.notifyPatient(tenantId, fresh, 'agenda.appointment.updated', 'Agendamento alterado');
     }
     await this.afterChange(fresh, 'updated', { fromGoogle: true });
+    if (needsPush) await this.google.enqueuePush(tenantId, row.id);
   }
 
   /** The event of an appointment was deleted in Google → appointment cancelled (audited, staff notified). */

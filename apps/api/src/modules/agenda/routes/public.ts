@@ -25,6 +25,10 @@ function errorPage(message: string): string {
 </html>`;
 }
 
+/** The callback is opened by people (a few per connection); the webhook by Google (bursts per calendar change). */
+const callbackRateLimit = { max: 30, timeWindow: '1 minute' };
+const webhookRateLimit = { max: 600, timeWindow: '1 minute' };
+
 function header(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
@@ -35,7 +39,7 @@ function header(value: string | string[] | undefined): string | undefined {
  * comes from the channel id, authenticated by the channel token).
  */
 export async function registerPublicRoutes(app: ZodFastifyInstance, rt: AgendaRuntime): Promise<void> {
-  app.get('/google/callback', { schema: { querystring: CallbackQuery } }, async (request, reply) => {
+  app.get('/google/callback', { config: { rateLimit: callbackRateLimit }, schema: { querystring: CallbackQuery } }, async (request, reply) => {
     const result = await rt.google.handleCallback(request.query);
     reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
     if (result.kind === 'redirect') return reply.redirect(result.url, 302);
@@ -46,7 +50,7 @@ export async function registerPublicRoutes(app: ZodFastifyInstance, rt: AgendaRu
     // Notifications have an empty body (any content type): never parse it.
     hook.removeAllContentTypeParsers();
     hook.addContentTypeParser('*', { parseAs: 'buffer', bodyLimit: 4096 }, (_request, _body, done) => done(null, undefined));
-    hook.post('/google/webhook', async (request, reply) => {
+    hook.post('/google/webhook', { config: { rateLimit: webhookRateLimit } }, async (request, reply) => {
       const status = await rt.google.handleWebhook({
         channelId: header(request.headers['x-goog-channel-id']),
         token: header(request.headers['x-goog-channel-token']),

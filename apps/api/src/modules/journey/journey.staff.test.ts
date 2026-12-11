@@ -4,6 +4,7 @@ import type {
   JourneyCaseDetailDto,
   JourneyCaseListResponse,
   JourneyPatientCasesResponse,
+  JourneyPatientSummaryResponse,
   JourneyStatsDto,
 } from '@jornada/shared';
 import { auditLogs, notifications } from '../../core/db/schema.js';
@@ -212,6 +213,46 @@ describe('journey — staff endpoints', () => {
     expect(missing.status).toBe(404);
     const badId = await call<ErrorBody>(w.staff, 'GET', '/cases/123');
     expect(badId.status).toBe(400);
+  });
+
+  it('GET /patients/:id/summary returns the active case summary (not audited); null without an active case', async () => {
+    const w = await journeyWorld(t);
+    const none = await call<JourneyPatientSummaryResponse>(w.staff, 'GET', `/patients/${w.patient.id}/summary`);
+    expect(none.status).toBe(200);
+    expect(none.body.summary).toBeNull();
+
+    const c = await sampleCase(t, w);
+    const res = await call<JourneyPatientSummaryResponse>(w.doctor, 'GET', `/patients/${w.patient.id}/summary`);
+    expect(res.status).toBe(200);
+    expect(res.body.summary).toMatchObject({
+      caseId: c.id,
+      procedureName: 'Mastopexia com prótese',
+      surgeonId: w.doctor.id,
+      surgeonName: 'Dr. Samir Fádels',
+      admissionTime: '06:00',
+      location: 'Hospital Vila Serena',
+      status: 'pre_op',
+      statusLabel: 'Pré-operatório',
+      phase: { key: 'pre_pending', label: 'Pré · exames pendentes', tone: 'accent', postOpDay: null },
+      phaseLabel: 'Pré · exames pendentes',
+      phaseTone: 'accent',
+      pendingLabel: 'Hemograma, coagulograma, glicemia e ECG',
+    });
+    expect(res.body.summary?.surgeryAt).toBe(c.surgeryAt);
+    const views = await t.db
+      .select()
+      .from(auditLogs)
+      .where(and(eq(auditLogs.tenantId, w.tenant.id), eq(auditLogs.action, 'journey.case.view')));
+    expect(views).toHaveLength(0);
+
+    await call(w.staff, 'PATCH', `/cases/${c.id}`, { status: 'completed' });
+    const closed = await call<JourneyPatientSummaryResponse>(w.staff, 'GET', `/patients/${w.patient.id}/summary`);
+    expect(closed.body.summary).toBeNull();
+
+    const forbidden = await call<ErrorBody>(w.patient, 'GET', `/patients/${w.patient.id}/summary`);
+    expect(forbidden.status).toBe(403);
+    const unknown = await call<ErrorBody>(w.staff, 'GET', `/patients/${c.id}/summary`);
+    expect(unknown.status).toBe(404);
   });
 
   // ---------------------------------------------------------------------------------------------- update

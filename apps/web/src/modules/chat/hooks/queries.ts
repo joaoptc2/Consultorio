@@ -22,7 +22,7 @@ import { type QueryKey, useInfiniteQuery, useMutation, useQuery, useQueryClient 
 import { api, endpoints } from '@/core/api';
 import { useAuth } from '@/core/auth';
 import { type InboxListParams, chatKeys, chatPaths, conversationListQuery } from '../api';
-import type { Viewer } from '../lib/messages';
+import type { ConversationsData, MessagesData, Viewer } from '../lib/messages';
 import { invalidateStaffCounters, patchSummary, putMessage, putSummary } from './cache';
 
 const MESSAGES_PAGE_SIZE = 30;
@@ -73,11 +73,11 @@ export function staffThreadSource(conversationId: string, patientId: string): Th
 
 /** Messages of a thread, newest page first (`fetchPreviousPage` is not used: older = next page). */
 export function useThreadMessages(source: ThreadSource | null) {
-  return useInfiniteQuery({
+  return useInfiniteQuery<ChatMessagePage, Error, MessagesData, QueryKey, string | null>({
     queryKey: source?.messagesKey ?? ['chat', 'none'],
     queryFn: ({ pageParam, signal }) =>
       api.get<ChatMessagePage>(source!.messagesPath, { query: { before: pageParam ?? undefined, limit: MESSAGES_PAGE_SIZE }, signal }),
-    initialPageParam: null as string | null,
+    initialPageParam: null,
     getNextPageParam: (last) => last.nextCursor,
     enabled: source !== null,
     staleTime: 60_000,
@@ -107,11 +107,11 @@ export function usePatientUnreadCount(enabled = true) {
 // ------------------------------------------------------------------------------------ staff
 
 export function useConversationList(params: InboxListParams) {
-  return useInfiniteQuery({
+  return useInfiniteQuery<ChatConversationListResponse, Error, ConversationsData, QueryKey, string | null>({
     queryKey: chatKeys.conversationList(params),
     queryFn: ({ pageParam, signal }) =>
       api.get<ChatConversationListResponse>(chatPaths.conversations, { query: conversationListQuery(params, pageParam), signal }),
-    initialPageParam: null as string | null,
+    initialPageParam: null,
     getNextPageParam: (last) => last.nextCursor,
     staleTime: 30_000,
   });

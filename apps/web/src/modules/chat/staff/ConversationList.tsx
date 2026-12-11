@@ -45,23 +45,23 @@ const ConversationRow = memo(function ConversationRow({ conversation: c, selecte
           selected ? 'bg-surface-muted' : 'hover:bg-surface-muted/60',
         )}
       >
-        <Avatar name={c.patient.name} src={c.patient.avatarUrl} size="md" className="size-10 text-[0.8125rem]" decorative />
+        <Avatar name={c.patient.name} src={c.patient.avatarUrl} size="md" className="mt-px size-10! text-[0.75rem]!" decorative />
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">
-            <p className="min-w-0 flex-1 truncate text-[0.9375rem] font-bold leading-5">{c.patient.name}</p>
+            <p className="min-w-0 flex-1 truncate text-[0.8125rem] font-bold leading-[1.125rem]">{c.patient.name}</p>
             {time ? (
-              <time dateTime={c.lastMessageAt ? toDate(c.lastMessageAt).toISOString() : undefined} className="shrink-0 text-[0.75rem] leading-5 text-text-muted">
+              <time dateTime={c.lastMessageAt ? toDate(c.lastMessageAt).toISOString() : undefined} className="shrink-0 text-[0.6875rem] leading-[1.125rem] text-text-muted">
                 {time}
               </time>
             ) : null}
           </div>
-          <p className={cn('mt-0.5 truncate text-[0.875rem] leading-[1.125rem]', typing ? 'italic text-text' : 'text-text-muted', unread && !typing && 'text-text')}>
+          <p className={cn('mt-0.5 truncate text-[0.75rem] leading-4', typing ? 'italic text-text' : 'text-text-muted', unread && !typing && 'text-text')}>
             {preview}
           </p>
           <div className="mt-1.5 flex min-w-0 items-center gap-2">
             <ChannelTag channel={c.channel} />
             {c.status === 'closed' ? (
-              <span className="inline-flex h-[1.375rem] items-center rounded-full border border-border px-2 text-[0.75rem] font-semibold text-text-muted">
+              <span className="inline-flex h-[1.0625rem] items-center rounded-full border border-border px-2 text-[0.625rem] font-bold text-text-muted">
                 {t('chat.inbox.closedTag')}
               </span>
             ) : null}
@@ -72,7 +72,7 @@ const ConversationRow = memo(function ConversationRow({ conversation: c, selecte
               </span>
             ) : null}
             {c.assignedTo ? (
-              <span className="min-w-0 truncate text-[0.75rem] text-text-muted" title={t('chat.inbox.assignedTo', { name: c.assignedTo.name })}>
+              <span className="min-w-0 truncate text-[0.6875rem] text-text-muted" title={t('chat.inbox.assignedTo', { name: c.assignedTo.name })}>
                 {t('chat.inbox.assignedShort', { name: c.assignedTo.name })}
               </span>
             ) : null}
@@ -86,14 +86,14 @@ const ConversationRow = memo(function ConversationRow({ conversation: c, selecte
 function RowSkeleton() {
   return (
     <div className="flex gap-2.5 px-2.5 py-2.5" aria-hidden="true">
-      <Skeleton className="size-10 rounded-full" />
+      <Skeleton className="size-10 rounded-full!" />
       <div className="flex-1 space-y-2 pt-0.5">
         <div className="flex justify-between gap-6">
           <Skeleton className="h-4 w-2/5" />
           <Skeleton className="h-3 w-8" />
         </div>
         <Skeleton className="h-3.5 w-4/5" />
-        <Skeleton className="h-5 w-12 rounded-full" />
+        <Skeleton className="h-[1.0625rem] w-10 rounded-full!" />
       </div>
     </div>
   );
@@ -134,7 +134,7 @@ export function ConversationList({ params, selectedId, typing, search, onClearFi
 
   if (query.isPending) {
     return (
-      <div className="space-y-[0.6875rem] px-4 pb-4 pt-1">
+      <div className="space-y-[0.6875rem] px-4 pb-4">
         <span className="sr-only">{t('chat.inbox.loading')}</span>
         {Array.from({ length: 6 }, (_, i) => (
           <RowSkeleton key={i} />
@@ -144,7 +144,7 @@ export function ConversationList({ params, selectedId, typing, search, onClearFi
   }
 
   if (query.isError) {
-    return <ErrorState compact error={query.error} onRetry={() => void query.refetch()} className="px-5 py-8" />;
+    return <ErrorState compact error={query.error} onRetry={() => void query.refetch()} />;
   }
 
   if (rows.length === 0) {
@@ -162,13 +162,12 @@ export function ConversationList({ params, selectedId, typing, search, onClearFi
             </button>
           ) : undefined
         }
-        className="px-5 py-10"
       />
     );
   }
 
   return (
-    <div className="px-4 pb-4 pt-1">
+    <div className="px-4 pb-4">
       <ul className="space-y-[0.6875rem]" aria-label={t('chat.inbox.listLabel')}>
         {rows.map((c) => (
           <ConversationRow

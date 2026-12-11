@@ -1,18 +1,23 @@
 import { and, eq, gt, inArray } from 'drizzle-orm';
+import type { ModuleContext } from '../../core/modules/types.js';
 import type { AgendaAppointmentSummary, AgendaService } from '../../core/services/contracts.js';
-import type { Db } from '../../core/db/client.js';
 import { loadAppointmentViews, toSummary } from './repo.js';
 import { agendaAppointments } from './schema.js';
 
+/** Statuses of appointments that will still happen. */
 const LIVE_STATUSES = ['pending_confirmation', 'confirmed', 'reschedule_requested'];
 
 /**
- * `ctx.services.get('agenda')` (core/services/contracts.ts). Callers check
- * `ctx.modules.isEnabled(tenantId, 'agenda')` first; every query filters by tenant.
+ * `ctx.services.get('agenda')` (core/services/contracts.ts). Consumers check
+ * `ctx.modules.isEnabled(tenantId, 'agenda')` first; the provider checks again (empty results for a
+ * tenant without the module) and every query filters by tenant.
  */
-export function createAgendaService(db: Db): AgendaService {
+export function createAgendaService(ctx: ModuleContext): AgendaService {
+  const { db } = ctx;
+  const enabled = (tenantId: string) => ctx.modules.isEnabled(tenantId, 'agenda');
   return {
     async getUpcomingForPatient(tenantId, patientId, limit = 5): Promise<AgendaAppointmentSummary[]> {
+      if (!(await enabled(tenantId))) return [];
       const a = agendaAppointments;
       const views = await loadAppointmentViews(
         db,
@@ -24,6 +29,7 @@ export function createAgendaService(db: Db): AgendaService {
     },
 
     async getNextSurgeryForPatient(tenantId, patientId): Promise<AgendaAppointmentSummary | null> {
+      if (!(await enabled(tenantId))) return null;
       const a = agendaAppointments;
       const [view] = await loadAppointmentViews(
         db,

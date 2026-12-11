@@ -1,7 +1,8 @@
-# Módulo `journey` — Jornada do paciente (API)
+# Módulo `journey` — Jornada do paciente (API e web)
 
-Complementa `docs/MODULES.md → Módulo journey` (o contrato) com o que foi implementado na API. Código em
-`apps/api/src/modules/journey/`, DTOs em `packages/shared/src/dto/journey.ts` (tudo prefixado `Journey`/`JOURNEY_`).
+Complementa `docs/MODULES.md → Módulo journey` (o contrato) com o que foi implementado. Código da API em
+`apps/api/src/modules/journey/`, do web em `apps/web/src/modules/journey/`, DTOs em
+`packages/shared/src/dto/journey.ts` (tudo prefixado `Journey`/`JOURNEY_`). A parte web está em [Web](#web).
 
 ## Visão geral
 
@@ -81,6 +82,8 @@ Tabelas do contrato, todas com `tenant_id` + índice. Diferenças/acréscimos:
   `journey.exam.rejected`, `journey.exam.resend`, `journey.case.surgery_date`, `journey.task.reminder` (paciente).
 - Serviço `journey` (contrato do core): `getPatientSummary` / `getPatientSummaries` — só caso **ativo**; retornam
   vazio quando o módulo está desligado para o tenant.
+- `GET /api/m/journey/patients/:patientId/summary` (`journey.cases.read`, sem auditoria): o mesmo resumo do serviço
+  + `phase` e `statusLabel`, para o slot web `patient.summary`; `{ summary: null }` sem caso ativo.
 
 ## Dados de demonstração (`seed.ts`)
 
@@ -90,3 +93,52 @@ Glicemia e ECG enviados, 3 de 6 orientações), Juliana (6 dias, tudo pronto, no
 (pós · 6º dia, retorno amanhã 14:00), Beatriz (pós · 19º dia, falta a foto do 3º curativo), Fernanda (avaliação, sem
 data), Paula (cirurgia hoje), Lívia (alta). Aurora: “Protocolo padrão”, Luísa (pré), Camila (pós · 10º dia), Isabela
 (avaliação). Idempotente por tenant.
+
+## Web
+
+Definição em `index.tsx` (`journeyWebModule`). Textos em `i18n.ts` (`journey.*`, pt-BR); só tokens de tema.
+Endpoints e chaves TanStack em `api.ts` (`journeyPaths`, `journeyKeys`; toda chave começa com `'journey'`).
+
+### Paciente
+
+- **Início** (`homeSections` → `journey.home`, ordem 10): saudação com a frase da fase (“Sua cirurgia está
+  **chegando.**”), cartão do procedimento (contagem de dias, data, internação, local — o endereço aparece em linha
+  menor), “Para fazer agora” (enviar exames → `/orientacoes/exames`, leituras abrem uma folha com o markdown e o
+  botão “Li e entendi”, envios abrem a câmera/galeria) e a linha do tempo “Sua jornada”.
+- **Orientações** (aba `/orientacoes`, ordem 10): alternância Antes da cirurgia / Pós-operatório, progresso,
+  cartões de tarefa (marcar com atualização otimista; leitura; envio de foto) e atalho para os exames.
+- **Exames** (`/orientacoes/exames`): por exame, status, motivo da recusa, arquivos e envio (fotos/PDF, até
+  `maxFilesPerExam`). Com `patientExamUpload = false` o envio some e aparece o aviso para levar à clínica.
+- Sem caso: estado vazio acolhedor; caso encerrado: somente leitura.
+
+### Equipe
+
+- **Painel**: KPI “Exames pendentes” (ordem 30) e painel “Pacientes em acompanhamento” (tabela no desktop, lista
+  no celular; “Ver todos” → `/painel/jornada`, lista paginada com busca e filtros). O KPI de reserva “Cirurgias na
+  próxima semana” só aparece se o módulo `agenda` estiver desligado (a agenda tem o seu).
+- **Ficha do paciente → aba “Jornada”** (`patientTabs`, `?aba=journey.case`): resumo do caso (editar/reabrir,
+  aplicar modelo, dar alta, cancelar), exames (analisar com pré-visualização de imagem/PDF via `/api/files/:id`,
+  aprovar, recusar com motivo, pedir reenvio, anexar arquivo), orientações (marcar em nome do paciente, criar/editar
+  com markdown e pré-visualização, reordenar) e etapas (status manual ou automático, data manual). Histórico de casos
+  quando há mais de um. “Criar jornada” a partir de procedimento + modelo.
+- **Configurações → Jornada do paciente** (`/painel/configuracoes/jornada`, `journey.templates.manage`): modelos
+  (criar, duplicar, ativar/desativar, excluir; editor em `?modelo=<id>` com etapas, orientações e exames) e
+  procedimentos (modelo padrão, ativo). Lembretes/KPI/envio pelo app ficam no formulário genérico de Módulos.
+- **Slots**: `patient.summary` (`{ patientId, compact? }` — completo na ficha, compacto no chat/agenda; não
+  renderiza nada sem `journey.cases.read`) e `patient.header.badges` (pílula da fase).
+
+### Tempo real e cache
+
+- `useJourneyRealtime()` escuta `journey:case.updated` e invalida `['journey','me']`, `stats`, `cases`,
+  `['journey','patient',id]` e `['journey','case',id]` (com `cancelRefetch: false`).
+- Edições da própria tela são otimistas; um registro local (`markLocalCaseEdit` em `hooks/staff.ts`) evita que o
+  eco do socket refaça o fetch do caso logo após a resposta do PATCH (a resposta já traz o detalhe atualizado).
+- Módulos desligados: sem `agenda`, o painel fica em largura total; sem `chat`, nada muda; com o próprio `journey`
+  desligado o core não monta nada do módulo.
+
+### Testes e telas
+
+- `pnpm --filter @jornada/web exec vitest run src/modules/journey` — formatação/datas (inclui DST), formulários,
+  markdown seguro, chaves de i18n usadas × dicionário, cache/otimismo, Home do paciente, aba Jornada (aprovar,
+  recusar com motivo, marcar tarefa, somente leitura, criar jornada), slot de resumo e pré-visualização de arquivos.
+- Capturas (Playwright, 390×844 paciente e 1440×900 / 375 equipe, Fadel e Aurora) em `docs/screenshots/journey/`.

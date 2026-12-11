@@ -1,4 +1,4 @@
-import { and, asc, count, eq, max } from 'drizzle-orm';
+import { and, asc, count, eq, max, ne, sql } from 'drizzle-orm';
 import type {
   AgendaAppointmentTypeDto,
   AgendaDeleteResponse,
@@ -48,6 +48,7 @@ export class AgendaCatalog {
 
   async createType(tenantId: string, body: z.output<typeof AgendaTypeCreateBodySchema>, audit: AuditMeta): Promise<AgendaAppointmentTypeDto> {
     const t = agendaAppointmentTypes;
+    await this.assertNameFree(tenantId, 'type', body.name);
     const order = body.order ?? (await this.nextOrder(tenantId, 'type'));
     try {
       const [row] = await this.db
@@ -79,6 +80,7 @@ export class AgendaCatalog {
     if (body.requiresConfirmation !== undefined) set.requiresConfirmation = body.requiresConfirmation;
     if (body.active !== undefined) set.active = body.active;
     if (body.order !== undefined) set.sortOrder = body.order;
+    if (body.name !== undefined) await this.assertNameFree(tenantId, 'type', body.name, id);
     try {
       const [row] =
         Object.keys(set).length > 0
@@ -125,6 +127,7 @@ export class AgendaCatalog {
 
   async createLocation(tenantId: string, body: z.output<typeof AgendaLocationCreateBodySchema>, audit: AuditMeta): Promise<AgendaLocationDto> {
     const l = agendaLocations;
+    await this.assertNameFree(tenantId, 'location', body.name);
     const order = body.order ?? (await this.nextOrder(tenantId, 'location'));
     try {
       const [row] = await this.db
@@ -147,6 +150,7 @@ export class AgendaCatalog {
     if (body.kind !== undefined) set.kind = body.kind;
     if (body.active !== undefined) set.active = body.active;
     if (body.order !== undefined) set.sortOrder = body.order;
+    if (body.name !== undefined) await this.assertNameFree(tenantId, 'location', body.name, id);
     try {
       const [row] =
         Object.keys(set).length > 0
@@ -179,6 +183,18 @@ export class AgendaCatalog {
     await this.db.delete(l).where(and(eq(l.tenantId, tenantId), eq(l.id, id)));
     await this.audit.log({ ...audit, action: 'agenda.location.delete', entity: 'agenda_location', entityId: id });
     return { deleted: true, deactivated: false };
+  }
+
+  /**
+   * Names are unique per clinic ignoring case ("Cirurgia" = "cirurgia");
+   * the unique index (tenant, name) still guards exact duplicates under concurrency.
+   */
+  private async assertNameFree(tenantId: string, what: 'type' | 'location', name: string, exceptId?: string): Promise<void> {
+    const table = what === 'type' ? agendaAppointmentTypes : agendaLocations;
+    const conds = [eq(table.tenantId, tenantId), sql`lower(${table.name}) = lower(${name})`];
+    if (exceptId) conds.push(ne(table.id, exceptId));
+    const [taken] = await this.db.select({ id: table.id }).from(table).where(and(...conds)).limit(1);
+    if (taken) throw nameTaken(what);
   }
 
   private async nextOrder(tenantId: string, what: 'type' | 'location'): Promise<number> {
