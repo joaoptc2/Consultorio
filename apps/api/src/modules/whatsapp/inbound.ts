@@ -7,7 +7,7 @@ import { isOptOutKeyword, recordConsent } from './consent.js';
 import { WhatsAppApiError } from './gateway.js';
 import { applyStatus, scheduleFakeStatuses } from './outbound.js';
 import { WINDOW_MS, isPatientAvailable, loadContact, loadPatient, patientPhone } from './patients.js';
-import { type WhatsAppRuntime, clip, credsFor, gatewayFor, isAccountUsable, isEnabled, loadAccount, loadAccountById, settingsOf } from './runtime.js';
+import { WHATSAPP_JOBS, type WhatsAppRuntime, clip, credsFor, gatewayFor, isAccountUsable, isEnabled, loadAccount, loadAccountById, settingsOf } from './runtime.js';
 import { type WhatsAppAccountRow, type WhatsAppStoredContent, whatsappAccounts, whatsappContacts, whatsappMessages, whatsappUnmatched } from './schema.js';
 import { applyTemplateUpdate } from './templates.js';
 import { MEDIA_FAILED_PLACEHOLDER, MEDIA_PLACEHOLDER, emitUnmatched, notifyUnmatched, saveInboundMedia, upsertUnmatched } from './unmatched.js';
@@ -18,7 +18,23 @@ export interface WhatsAppWebhookJob {
   accountId: string;
   field: string;
   value: Record<string, unknown>;
+  /**
+   * Re-delivery of statuses whose wamid was still unknown (1, 2, …): `value` then carries only
+   * those `statuses[]`. See STATUS_RETRY_DELAYS_SECONDS.
+   */
+  statusRetry?: number;
 }
+
+/**
+ * Meta can deliver the `sent`/`delivered` status of a message before the send job has stored the
+ * wamid the Graph API just returned (the status webhook is processed by another worker). Statuses
+ * of an unknown wamid are therefore re-queued a bounded number of times, with these delays
+ * (seconds), as long as they are recent; after that they are dropped (e.g. messages sent outside
+ * the platform on the same number).
+ */
+export const STATUS_RETRY_DELAYS_SECONDS = [3, 15, 60] as const;
+/** Statuses older than this (by their own timestamp) are never retried. */
+export const STATUS_RETRY_MAX_AGE_MS = 15 * 60 * 1000;
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : {});
@@ -114,9 +130,33 @@ export function parseInboundMessage(m: Json, contacts: Json[]): ParsedInbound | 
   return { ...base, body: '[mensagem não suportada]' };
 }
 
+/** Re-queues statuses of a still-unknown wamid (bounded, delayed); the rest of the change is not repeated. */
+async function retryUnknownStatuses(rt: WhatsAppRuntime, job: WhatsAppWebhookJob, statuses: Json[]): Promise<void> {
+  if (statuses.length === 0) return;
+  const attempt = job.statusRetry ?? 0;
+  const delay = STATUS_RETRY_DELAYS_SECONDS[attempt];
+  if (delay === undefined) {
+    rt.ctx.logger.info({ tenantId: job.tenantId, count: statuses.length }, 'whatsapp: status of an unknown message dropped');
+    return;
+  }
+  const value = obj(job.value);
+  await rt.ctx.jobs.send<WhatsAppWebhookJob>(
+    WHATSAPP_JOBS.webhook,
+    {
+      tenantId: job.tenantId,
+      accountId: job.accountId,
+      field: 'messages',
+      value: { messaging_product: value.messaging_product, metadata: value.metadata, statuses },
+      statusRetry: attempt + 1,
+    },
+    { startAfter: delay },
+  );
+}
+
 /**
  * Processes one webhook change: messages (inbound + statuses), template status/category, number
- * quality and account updates. Idempotent (wamid unique).
+ * quality and account updates. Idempotent (wamid unique). Statuses of a wamid not stored yet are
+ * retried a few times (`retryUnknownStatuses`).
  */
 export async function processWebhookJob(rt: WhatsAppRuntime, job: WhatsAppWebhookJob): Promise<void> {
   if (!(await isEnabled(rt, job.tenantId))) return;
@@ -125,19 +165,23 @@ export async function processWebhookJob(rt: WhatsAppRuntime, job: WhatsAppWebhoo
   const value = obj(job.value);
   switch (job.field) {
     case 'messages': {
+      const unknown: Json[] = [];
       for (const s of arr(value.statuses)) {
         const wamid = str(s.id);
         const status = str(s.status);
         if (!wamid || !status) continue;
         const e = arr(s.errors)[0];
-        await applyStatus(rt, account, {
+        const at = timestampOf(s.timestamp);
+        const result = await applyStatus(rt, account, {
           wamid,
           status,
-          at: timestampOf(s.timestamp),
+          at,
           pricingCategory: str(obj(s.pricing).category),
           error: e ? { code: str(e.code), title: str(e.title) ?? str(e.message), detail: str(obj(e.error_data).details) ?? str(e.message) } : null,
         });
+        if (result === 'unknown' && Date.now() - at.getTime() < STATUS_RETRY_MAX_AGE_MS) unknown.push(s);
       }
+      await retryUnknownStatuses(rt, job, unknown);
       const contacts = arr(value.contacts);
       for (const m of arr(value.messages)) {
         const parsed = parseInboundMessage(m, contacts);

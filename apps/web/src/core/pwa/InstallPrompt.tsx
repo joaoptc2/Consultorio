@@ -1,4 +1,4 @@
-import { Download, Share, SquarePlus, Smartphone, X } from 'lucide-react';
+import { Compass, Download, Share, SquarePlus, Smartphone, X } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useT } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
@@ -6,12 +6,24 @@ import { Button } from '../ui/Button';
 import { Sheet } from '../ui/Sheet';
 import { useToast } from '../ui/Toast';
 import { useInstallPrompt } from './install';
+import { iosBrowser } from './platform';
 
-/** iOS "Share → Add to Home Screen" instructions (bottom sheet). */
+/**
+ * iOS "Share → Add to Home Screen" instructions (bottom sheet). Inside an app's built-in browser
+ * (Instagram, Facebook…) there is no such option: the first step is opening the page in Safari.
+ */
 export function IosInstallSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const t = useT();
+  const browser = iosBrowser() ?? 'safari';
   const steps: { icon: ReactNode; title: string; hint: string }[] = [
-    { icon: <Share className="size-5" aria-hidden="true" />, title: t('install.ios.step1'), hint: t('install.ios.step1Hint') },
+    ...(browser === 'in-app'
+      ? [{ icon: <Compass className="size-5" aria-hidden="true" />, title: t('install.ios.openInSafari'), hint: t('install.ios.openInSafariHint') }]
+      : []),
+    {
+      icon: <Share className="size-5" aria-hidden="true" />,
+      title: t('install.ios.step1'),
+      hint: t(browser === 'other' ? 'install.ios.step1HintOther' : 'install.ios.step1Hint'),
+    },
     { icon: <SquarePlus className="size-5" aria-hidden="true" />, title: t('install.ios.step2'), hint: t('install.ios.step2Hint') },
     { icon: <Smartphone className="size-5" aria-hidden="true" />, title: t('install.ios.step3'), hint: t('install.ios.step3Hint') },
   ];
@@ -80,7 +92,7 @@ export function InstallBanner({ className }: { className?: string }) {
   return (
     <>
       <div className={cn('flex items-start gap-3 rounded-card border border-border bg-surface p-4', className)} role="region" aria-label={t('install.title')}>
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent-ink">
           <Download className="size-5" aria-hidden="true" />
         </span>
         {/* Text on its own column with the action below it: keeps lines readable on 360–390px screens. */}

@@ -65,16 +65,18 @@ export interface RenderOptions {
   chatSettings?: Record<string, unknown>;
   /** Other (fake) web modules, enabled in the bootstrap — e.g. slot contributions. */
   extraModules?: WebModuleDefinition[];
+  /** Public settings of the extra modules in the bootstrap (e.g. `{ whatsapp: { connected: false } }`). */
+  moduleSettings?: Record<string, Record<string, unknown>>;
 }
 
 export const PATIENT_PERMISSIONS: Permission[] = ['chat.self'];
 export const STAFF_PERMISSIONS: Permission[] = ['chat.read', 'chat.reply', 'chat.assign', 'staff.read', 'patients.read'];
 
 export function renderChat(ui: ReactNode, options: RenderOptions = {}) {
-  const { role = 'patient', permissions = role === 'patient' ? PATIENT_PERMISSIONS : STAFF_PERMISSIONS, path = '/', pattern, routes = {}, chatSettings, extraModules = [] } = options;
+  const { role = 'patient', permissions = role === 'patient' ? PATIENT_PERMISSIONS : STAFF_PERMISSIONS, path = '/', pattern, routes = {}, chatSettings, extraModules = [], moduleSettings = {} } = options;
   const modules = [
     ...(chatSettings ? bootstrap.modules.map((m) => (m.key === 'chat' ? { ...m, settings: { ...m.settings, ...chatSettings } } : m)) : bootstrap.modules),
-    ...extraModules.map((m) => ({ key: m.key, settings: {} })),
+    ...extraModules.map((m) => ({ key: m.key, settings: moduleSettings[m.key] ?? {} })),
   ];
   const registered = [chatWebModule, ...extraModules];
   document.cookie = 'jr_s=1; path=/';

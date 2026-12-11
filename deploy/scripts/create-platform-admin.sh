@@ -10,8 +10,10 @@
 #       para gerar uma aleatória, exibida uma única vez)
 #   ./deploy/scripts/create-platform-admin.sh --email voce@exemplo.com --name "Seu Nome"
 #       sem --password: gera uma senha aleatória e mostra uma vez
+#   printf '%s' "$SENHA" | ./deploy/scripts/create-platform-admin.sh --email voce@exemplo.com --name "Seu Nome" --password-stdin
+#       senha definida por você sem passar pelo histórico do terminal
 #   ./deploy/scripts/create-platform-admin.sh --email voce@exemplo.com --name "Seu Nome" --password '...'
-#       (evite: a senha fica no histórico do terminal)
+#       (evite: a senha fica no histórico do terminal e na lista de processos)
 #
 # Se o e-mail já existir, o nome e a senha são ATUALIZADOS — use isso também para
 # redefinir a senha de um operador.
@@ -39,6 +41,7 @@ require_env_file
 service_running app || die "O serviço 'app' não está rodando. Rode ./deploy/scripts/deploy.sh primeiro."
 
 args=("$@")
+password=""
 if [ "${#args[@]}" -eq 0 ]; then
   [ -t 0 ] || die "Sem terminal interativo: informe --email e --name (veja --help)."
   title "Novo administrador da plataforma"
@@ -55,17 +58,19 @@ if [ "${#args[@]}" -eq 0 ]; then
   fi
   args=(--email "$email")
   [ -n "$name" ] && args+=(--name "$name")
-  [ -n "$password" ] && args+=(--password "$password")
 fi
 
-# Allocate a TTY only when running interactively; "-T" keeps it working from
-# scripts, cron or CI.
-tty_args=()
-if [ ! -t 0 ] || [ ! -t 1 ]; then
-  tty_args=(-T)
+# The typed password goes through stdin (--password-stdin), never as an argument:
+# arguments of "docker compose exec" show up in the host's process list. The
+# script prints the login address (https://<PLATFORM_HOST>/plataforma) itself.
+if [ -n "$password" ]; then
+  printf '%s' "$password" | compose exec -T app node dist/scripts/create-platform-admin.js "${args[@]}" --password-stdin
+else
+  # Allocate a TTY only when running interactively; "-T" keeps it working from
+  # scripts, cron or CI.
+  tty_args=()
+  if [ ! -t 0 ] || [ ! -t 1 ]; then
+    tty_args=(-T)
+  fi
+  compose exec "${tty_args[@]}" app node dist/scripts/create-platform-admin.js "${args[@]}"
 fi
-
-compose exec "${tty_args[@]}" app node dist/scripts/create-platform-admin.js "${args[@]}"
-
-host="$(env_get PLATFORM_HOST)"
-ok "Acesse https://${host:-<PLATFORM_HOST>}/plataforma"

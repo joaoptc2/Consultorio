@@ -93,7 +93,7 @@ export function PatientPanel({ conversation, className }: { conversation: ChatCo
       </div>
 
       {conversation.assignedTo ? (
-        <div className="mt-4 flex items-center gap-2 rounded-input bg-info-soft px-3 py-2.5 text-[0.8125rem] text-info">
+        <div className="mt-4 flex items-center gap-2 rounded-input bg-info-soft px-3 py-2.5 text-[0.8125rem] text-info-ink">
           <UserRoundCheck className="size-4 shrink-0" aria-hidden="true" />
           <p className="min-w-0 flex-1">
             {t('chat.panel.assignedTo')} <strong className="font-semibold">{conversation.assignedTo.name}</strong>

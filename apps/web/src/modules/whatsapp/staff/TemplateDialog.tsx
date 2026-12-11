@@ -8,7 +8,7 @@ import { formatDayMonth, formatTime } from '@/core/lib/format';
 import { useBootstrap, useTimezone } from '@/core/tenant';
 import { Button, Dialog, EmptyState, Notice, Select, useToast } from '@/core/ui';
 import { useSendTemplate } from '../hooks/queries';
-import { templatePreview } from '../lib/format';
+import { templateParamLabels, templatePreview } from '../lib/format';
 
 /** WhatsApp-like bubble with the filled template and its buttons. */
 export function TemplatePreview({ text, buttons }: { text: string; buttons: string[] }) {
@@ -71,7 +71,13 @@ export function TemplateDialog({
   const consentRequired = status.templateBlockedReason === 'consent_required';
   const blocked = status.templateBlockedReason !== null;
   const preview = key
-    ? templatePreview(key, { patientName, brand, appointmentStartsAt: needsAppointment ? appointment?.startsAt : null, timeZone: tz })
+    ? templatePreview(key, {
+        patientName,
+        brand,
+        appointmentStartsAt: needsAppointment ? appointment?.startsAt : null,
+        timeZone: tz,
+        labels: templateParamLabels(key, t),
+      })
     : null;
   const canSend = !!selected && !blocked && (!needsAppointment || !!appointment);
 

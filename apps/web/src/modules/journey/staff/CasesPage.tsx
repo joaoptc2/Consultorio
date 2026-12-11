@@ -80,7 +80,7 @@ function CasesPageContent() {
             pill
             leftIcon={Search}
             type="search"
-            placeholder={t('journey.cases.search')}
+            placeholder={t('journey.cases.searchPlaceholder')}
             aria-label={t('journey.cases.search')}
             value={q}
             onChange={(e) => setQ(e.target.value)}

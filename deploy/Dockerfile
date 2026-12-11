@@ -1,11 +1,20 @@
-# syntax=docker/dockerfile:1
-#
 # Jornada — production image (API + web app in a single container).
 #
 # Build from the repository root:
 #   docker build -f deploy/Dockerfile -t jornada-app .
 # or, as used in production:
 #   docker compose -f deploy/docker-compose.yml build app
+#
+# No "# syntax=" line on purpose: the Dockerfile frontend built into Docker
+# Engine 23+ (BuildKit) supports everything used here (COPY --chmod, RUN
+# --mount), and the build does not need to pull docker/dockerfile from Docker
+# Hub (anonymous pulls are rate limited). Base images can come from a mirror:
+#   docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:22-bookworm-slim ...
+# (with Compose: NODE_IMAGE=... in deploy/.env; see docs/DEPLOY-HOSTINGER.md).
+#
+# No apt-get either: the fonts used by sharp/librsvg to draw the generated
+# initials icon are vendored in deploy/fonts (DejaVu Sans + fontconfig file) and
+# checked at build time (deploy/fonts/check-render.mjs).
 #
 # Runtime layout (mirrors the monorepo so default paths keep working):
 #   /app/apps/api/package.json          name "@jornada/api" (package-root lookup)
@@ -15,6 +24,7 @@
 #   /app/apps/api/src/core/db/migrations
 #   /app/apps/api/src/modules/<key>/migrations
 #   /app/apps/web/dist                  built PWA (WEB_DIST_DIR)
+#   /usr/local/share/fonts/jornada      fonts + fonts.conf (FONTCONFIG_FILE)
 #   /data/storage                       uploads (STORAGE_DIR, volume)
 #
 # Debian (glibc) base on purpose: sharp and @node-rs/argon2 ship glibc binaries.
@@ -29,8 +39,20 @@ ENV CI=true \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
     PNPM_STORE_DIR=/pnpm/store
 WORKDIR /repo
+
+# Optional extra CA certificate, only for builds behind a proxy that intercepts
+# TLS (corporate networks, sandboxes). NOT needed on a VPS. Passed as a BuildKit
+# secret (never stored in a layer):
+#   docker build --secret id=extra_ca,src=/path/to/ca.crt ...
+# The wrapper exports NODE_EXTRA_CA_CERTS only for the steps that download.
+RUN printf '%s\n' '#!/bin/sh' \
+      'if [ -s /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi' \
+      'exec "$@"' > /usr/local/bin/with-extra-ca \
+ && chmod 0755 /usr/local/bin/with-extra-ca
+
 COPY package.json ./
-RUN corepack enable && corepack install && pnpm --version
+RUN --mount=type=secret,id=extra_ca \
+    corepack enable && with-extra-ca corepack install && pnpm --version
 
 # -----------------------------------------------------------------------------
 # build: install all workspace deps, build web + api, prepare runtime artifacts
@@ -40,11 +62,13 @@ FROM base AS build
 # 1) Download every package listed in the lockfile into the pnpm store.
 #    This layer is reused while pnpm-lock.yaml does not change.
 COPY pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm fetch --frozen-lockfile --store-dir "$PNPM_STORE_DIR"
+RUN --mount=type=secret,id=extra_ca \
+    with-extra-ca pnpm fetch --frozen-lockfile --store-dir "$PNPM_STORE_DIR"
 
 # 2) Copy the sources and link node_modules from the store.
 COPY . .
-RUN pnpm install --frozen-lockfile --prefer-offline --store-dir "$PNPM_STORE_DIR"
+RUN --mount=type=secret,id=extra_ca \
+    with-extra-ca pnpm install --frozen-lockfile --prefer-offline --store-dir "$PNPM_STORE_DIR"
 
 # 3) Build everything (web: tsc + vite; api: esbuild bundle + scripts).
 RUN pnpm build
@@ -80,7 +104,8 @@ RUN set -eu; \
 
 # 6) Production-only node_modules for @jornada/api (no devDependencies).
 #    "--legacy" because the workspace does not use inject-workspace-packages.
-RUN pnpm --filter @jornada/api deploy --prod --legacy --prefer-offline \
+RUN --mount=type=secret,id=extra_ca \
+    with-extra-ca pnpm --filter @jornada/api deploy --prod --legacy --prefer-offline \
       --store-dir "$PNPM_STORE_DIR" /prod/api
 
 # -----------------------------------------------------------------------------
@@ -88,18 +113,13 @@ RUN pnpm --filter @jornada/api deploy --prod --legacy --prefer-offline \
 # -----------------------------------------------------------------------------
 FROM ${NODE_IMAGE} AS runtime
 
-# Fonts + fontconfig so sharp/librsvg can render text (e.g. the generated
-# initials icon of a clinic without an uploaded icon).
-RUN apt-get update \
- && apt-get install -y --no-install-recommends fontconfig-config fonts-dejavu-core \
- && rm -rf /var/lib/apt/lists/*
-
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000 \
     API_ROOT=/app/apps/api \
     WEB_DIST_DIR=/app/apps/web/dist \
-    STORAGE_DIR=/data/storage
+    STORAGE_DIR=/data/storage \
+    FONTCONFIG_FILE=/usr/local/share/fonts/jornada/fonts.conf
 
 WORKDIR /app/apps/api
 
@@ -111,6 +131,14 @@ COPY --from=build /repo/apps/api/dist ./dist
 COPY --from=build /out/api/src ./src
 COPY --from=build /repo/apps/web/dist /app/apps/web/dist
 COPY --chmod=0755 deploy/docker-entrypoint.sh /usr/local/bin/jornada-entrypoint
+
+# Fonts for sharp/librsvg (text of the generated initials icon). The check renders
+# text with them and fails the build if only empty boxes come out; as root, it
+# also writes the fontconfig cache (/var/cache/jornada-fontconfig), which the app
+# then only reads.
+COPY deploy/fonts/fonts.conf deploy/fonts/LICENSE deploy/fonts/*.ttf /usr/local/share/fonts/jornada/
+RUN --mount=type=bind,source=deploy/fonts/check-render.mjs,target=/tmp/check-render.mjs \
+    node /tmp/check-render.mjs
 
 RUN mkdir -p /data/storage && chown -R node:node /data
 

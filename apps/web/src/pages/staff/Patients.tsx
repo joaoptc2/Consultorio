@@ -161,7 +161,7 @@ export default function PatientsPage() {
             leftIcon={Search}
             type="search"
             placeholder={t('patients.searchPlaceholder')}
-            aria-label={t('patients.searchPlaceholder')}
+            aria-label={t('patients.searchLabel')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />

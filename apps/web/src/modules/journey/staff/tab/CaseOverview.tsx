@@ -139,7 +139,7 @@ export function CaseOverview({ detail, actions, canManage }: { detail: JourneyCa
         </Item>
         {detail.pendingLabel ? (
           <Item label={t('journey.summary.pending')} className="sm:col-span-2">
-            <span className="text-accent">{detail.pendingLabel}</span>
+            <span className="text-accent-ink">{detail.pendingLabel}</span>
           </Item>
         ) : null}
       </dl>

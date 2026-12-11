@@ -18,6 +18,13 @@ export interface ChatWorld {
 export const BASE = '/api/m/chat';
 
 /** Tenant with chat enabled (optional settings) + admin, staff (“Ana · Atendimento”), doctor and two patients. */
+/**
+ * Chat settings of the test worlds unless overridden: the automatic out-of-hours reply is off, so a
+ * patient message never gets an extra system message (and an extra external send) just because the
+ * suite runs after 18h or on a weekend. Tests of the auto-reply pass `outOfHoursAutoReply`.
+ */
+export const TEST_NO_AUTO_REPLY = { outOfHoursAutoReply: null } as const;
+
 export async function chatWorld(t: TestApp, opts: { settings?: Record<string, unknown>; modules?: ('journey' | 'agenda')[]; name?: string; timezone?: string } = {}): Promise<ChatWorld> {
   const name = opts.name ?? 'Fadel Clinic';
   const tenant = await t.factory.tenant({
@@ -26,7 +33,9 @@ export async function chatWorld(t: TestApp, opts: { settings?: Record<string, un
     theme: initialTheme(name),
     timezone: opts.timezone,
     modules: {
-      chat: { enabled: true, settings: opts.settings ?? {} },
+      // No out-of-hours auto-reply unless the test asks for one: with the default hours (Mon–Fri,
+      // 8h–18h) it would depend on the time the suite runs (TEST_NO_AUTO_REPLY).
+      chat: { enabled: true, settings: { ...TEST_NO_AUTO_REPLY, ...opts.settings } },
       ...Object.fromEntries((opts.modules ?? []).map((k) => [k, true])),
     },
   });

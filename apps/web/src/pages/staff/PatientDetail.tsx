@@ -229,7 +229,7 @@ function AccessCard({ patient }: { patient: PatientDto }) {
         <InfoRow label={t('patients.access.consent')}>
           {patient.consentAt ? (
             <span className="inline-flex items-center gap-1.5">
-              <ShieldCheck className="size-4 text-success" aria-hidden="true" />
+              <ShieldCheck className="size-4 text-success-ink" aria-hidden="true" />
               {formatDateTime(patient.consentAt, tz)}
             </span>
           ) : (
@@ -252,7 +252,7 @@ function AccessCard({ patient }: { patient: PatientDto }) {
               {t('patients.access.enable')}
             </Button>
           ) : (
-            <Button variant="ghost" fullWidth className="text-danger" onClick={() => setConfirmDisable(true)}>
+            <Button variant="ghost" fullWidth className="text-danger-ink" onClick={() => setConfirmDisable(true)}>
               {t('patients.access.disable')}
             </Button>
           )

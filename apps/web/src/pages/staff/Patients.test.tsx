@@ -47,4 +47,19 @@ describe('staff Patients page', () => {
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
+
+  // PW10: at 375px the placeholder was cut (“…ou telefo”) and “Desativados” scrolled out of view.
+  it('fits phones: short search placeholder (full accessible name) and compact status filter', async () => {
+    renderCore(<PatientsPage />, {
+      role: 'staff',
+      permissions: ['patients.read'],
+      path: '/painel/pacientes',
+      routes: { 'GET /api/patients': emptyList },
+    });
+    const search = await screen.findByRole('searchbox', { name: 'Buscar paciente por nome, e-mail ou telefone' });
+    expect(search).toHaveAttribute('placeholder', 'Nome, e-mail ou telefone');
+    const filters = screen.getAllByRole('radio');
+    expect(filters.map((f) => f.textContent)).toEqual(['Todos', 'Ativos', 'Pendentes', 'Desativados']);
+    for (const f of filters) expect(f.className).toMatch(/(^|\s)whitespace-nowrap(\s|$).*(^|\s)px-2(\s|$).*sm:px-3/);
+  });
 });

@@ -51,7 +51,7 @@ type RowTone = 'default' | 'muted' | 'accent';
 const ROW_TONE: Record<RowTone, string> = {
   default: 'text-text',
   muted: 'text-text-muted',
-  accent: 'text-accent',
+  accent: 'text-accent-ink',
 };
 
 function Row({ label, children, tone = 'default' }: { label: string; children: ReactNode; tone?: RowTone }) {

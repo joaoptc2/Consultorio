@@ -122,3 +122,52 @@ export function isDarkColor(value: string): boolean {
   const l = relativeLuminance(rgb);
   return (1.05 / (l + 0.05)) > ((l + 0.05) / 0.05);
 }
+
+/** Unrounded WCAG contrast ratio between two parsed colors. */
+function rawContrast(a: Rgb, b: Rgb): number {
+  const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** Margin over the requested ratio so a 2-decimal rounding can never turn 4.49 into a “pass”. */
+const CONTRAST_MARGIN = 0.02;
+
+/**
+ * Text-safe variant of `fg` (“ink”): the same color when it already reaches `min` against every
+ * background, otherwise the smallest OKLab move toward black or white (keeping its hue as much as
+ * possible) that does. Used to derive white-label text tokens such as `--jr-warning-ink` (warning text
+ * over `warningSoft`, `surface`, `bg`) from whatever colors a clinic picks. When not even black or
+ * white reaches `min` (backgrounds on both ends), returns whichever of the two contrasts more.
+ * Unparseable input is returned untouched.
+ */
+export function ensureContrast(fg: string, backgrounds: readonly string[], min = 4.5): string {
+  const color = parseColor(fg);
+  const bgs = backgrounds.map(parseColor).filter((c): c is Rgb => c !== null);
+  if (!color || bgs.length === 0) return fg;
+  const worst = (rgb: Rgb) => Math.min(...bgs.map((bg) => rawContrast(rgb, bg)));
+  const target = min + CONTRAST_MARGIN;
+  if (worst(color) >= target) return fg;
+
+  const lab = rgbToOklab(color);
+  const towards = (end: Oklab, w: number): Rgb => oklabToRgb([lab[0] + (end[0] - lab[0]) * w, lab[1] + (end[1] - lab[1]) * w, lab[2] + (end[2] - lab[2]) * w]);
+  const candidates: { rgb: Rgb; weight: number }[] = [];
+  for (const end of [rgbToOklab([0, 0, 0]), rgbToOklab([255, 255, 255])]) {
+    if (worst(towards(end, 1)) < target) continue;
+    // Smallest weight that passes (contrast grows monotonically toward the far end for one-sided backgrounds).
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 24; i += 1) {
+      const mid = (lo + hi) / 2;
+      if (worst(towards(end, mid)) >= target) hi = mid;
+      else lo = mid;
+    }
+    candidates.push({ rgb: towards(end, hi), weight: hi });
+  }
+  if (candidates.length === 0) {
+    const black: Rgb = [0, 0, 0];
+    const white: Rgb = [255, 255, 255];
+    return toHex(worst(black) >= worst(white) ? black : white);
+  }
+  candidates.sort((a, b) => a.weight - b.weight);
+  return toHex(candidates[0]!.rgb);
+}

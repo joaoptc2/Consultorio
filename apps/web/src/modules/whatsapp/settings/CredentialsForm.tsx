@@ -5,6 +5,7 @@ import { errorMessage, isApiError } from '@/core/api';
 import { useT } from '@/core/i18n';
 import { Button, Input, Notice, PasswordInput, useToast } from '@/core/ui';
 import { useConnectWhatsApp } from '../hooks/queries';
+import { clinicPhone } from '../lib/format';
 
 type Field = 'wabaId' | 'phoneNumberId' | 'accessToken' | 'appSecret';
 type Errors = Partial<Record<Field, string>>;
@@ -101,7 +102,7 @@ export function CredentialsForm({
       const result = await connect.mutateAsync(parsed.data);
       setAccessToken('');
       setAppSecret('');
-      toast.success(t('whatsapp.credentials.saved'), result.account.displayPhoneNumber ?? undefined);
+      toast.success(t('whatsapp.credentials.saved'), clinicPhone(result.account.displayPhoneNumber) || undefined);
       onConnected(result.verifyToken);
     } catch (error) {
       if (isApiError(error)) {

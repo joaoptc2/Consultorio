@@ -136,7 +136,7 @@ export function GenericSettingsForm({
                 onCheckedChange={(checked) => set(field.key, checked)}
                 disabled={readOnly || submitting}
               />
-              {error ? <p className="text-[0.8125rem] font-medium text-danger">{error}</p> : null}
+              {error ? <p className="text-[0.8125rem] font-medium text-danger-ink">{error}</p> : null}
             </div>
           );
         }

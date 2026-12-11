@@ -10,7 +10,9 @@ import { buildBootstrap, buildPlatformBootstrap } from './service.js';
 export async function publicRoutes(app: ZodFastifyInstance): Promise<void> {
   const core = app.core;
 
-  app.get('/api/health', { schema: { response: { 200: z.object({ ok: z.literal(true) }) } } }, async (_request, reply) => {
+  // `logLevel: warn`: the Docker healthcheck calls this every 30 s — no request log lines for it
+  // (a failing check is still logged, at error level).
+  app.get('/api/health', { logLevel: 'warn', schema: { response: { 200: z.object({ ok: z.literal(true) }) } } }, async (_request, reply) => {
     try {
       await core.db.execute(sql`select 1`);
     } catch (err) {

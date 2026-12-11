@@ -5,13 +5,14 @@
  */
 import { useMemo } from 'react';
 import { useT } from '@/core/i18n';
+import type { PlatformSettingsPanelProps } from '@/core/modules';
 import { AgendaSettingsFields } from './AgendaSettingsFields';
 import { type AgendaSettingsDraft, normalizeAgendaSettings, validateAgendaSettings } from './draft';
 
-export function AgendaPlatformSettingsPanel({ settings, onChange }: { tenantId: string; settings: unknown; onChange(v: unknown): void }) {
+export function AgendaPlatformSettingsPanel({ settings, onChange, errors: serverErrors }: PlatformSettingsPanelProps) {
   const t = useT();
   const value = useMemo(() => normalizeAgendaSettings(settings), [settings]);
-  const errors = useMemo(
+  const clientErrors = useMemo(
     () =>
       validateAgendaSettings(value, {
         weekDays: t('agenda.settings.hours.weekDaysRequired'),
@@ -21,6 +22,8 @@ export function AgendaPlatformSettingsPanel({ settings, onChange }: { tenantId: 
       }),
     [value, t],
   );
+  // Server errors of the last refused save (core panel), then the live client-side checks.
+  const errors = useMemo(() => ({ ...serverErrors, ...clientErrors }), [serverErrors, clientErrors]);
   const raw = settings && typeof settings === 'object' ? (settings as Record<string, unknown>) : {};
   return (
     <div className="flex flex-col gap-4">

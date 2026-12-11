@@ -203,7 +203,7 @@ function renderInline(nodes: Inline[]): ReactNode {
           <a
             key={index}
             href={node.href}
-            className="font-semibold text-accent underline underline-offset-2"
+            className="font-semibold text-accent-ink underline underline-offset-2"
             {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
           >
             {renderInline(node.children)}

@@ -1,8 +1,9 @@
 import * as RadixDialog from '@radix-ui/react-dialog';
 import { Download, FileText, ImageOff, X } from 'lucide-react';
-import { useState } from 'react';
+import { type SyntheticEvent, useState } from 'react';
 import { useT } from '@/core/i18n';
 import { cn } from '@/core/lib/cn';
+import { useReturnFocus } from '@/core/ui';
 import { formatBytes } from '@/core/lib/format';
 import { isAudioMime, isImageMime, isVideoMime } from '../lib/format';
 
@@ -24,6 +25,8 @@ function downloadUrl(url: string): string {
 /** Full-screen image viewer (pinch-zoom friendly `object-contain`, download link, Esc to close). */
 function ImageViewer({ image, onClose }: { image: AttachmentView | null; onClose: () => void }) {
   const t = useT();
+  // Opened by state: closing gives the focus back to the thumbnail that opened it.
+  const returnFocus = useReturnFocus();
   return (
     <RadixDialog.Root open={image !== null} onOpenChange={(open) => (!open ? onClose() : undefined)}>
       <RadixDialog.Portal>
@@ -31,6 +34,7 @@ function ImageViewer({ image, onClose }: { image: AttachmentView | null; onClose
         <RadixDialog.Content
           className="fixed inset-0 z-50 flex flex-col text-primary-fg outline-none"
           aria-describedby={undefined}
+          {...returnFocus}
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
@@ -64,10 +68,30 @@ function ImageViewer({ image, onClose }: { image: AttachmentView | null; onClose
   );
 }
 
+/**
+ * Single-image thumbnail box: fixed height (rows below never move when the image decodes) and a
+ * width that follows the natural aspect ratio, clamped between a tall 9:16 and a landscape 4:3
+ * (15rem wide at most). Inside those bounds the photo fills the box exactly; beyond them the whole
+ * image is still shown (`object-contain`) with thin bars, never cropped (E2E-8).
+ */
+const SINGLE_MIN_RATIO = 9 / 16;
+const SINGLE_MAX_RATIO = 4 / 3;
+/** Ratios already decoded, by upload identity (name + size): the confirmed copy of a just-sent image starts at the right width. */
+const decodedRatios = new Map<string, number>();
+const ratioKey = (a: AttachmentView) => `${a.name}|${a.size}`;
+
 function ImageThumb({ attachment, onOpen, single }: { attachment: AttachmentView; onOpen: () => void; single: boolean }) {
   const t = useT();
   const [failed, setFailed] = useState(false);
+  const [ratio, setRatio] = useState<number | null>(() => decodedRatios.get(ratioKey(attachment)) ?? null);
   const uploading = attachment.progress !== undefined && attachment.progress < 100;
+  const onLoad = (event: SyntheticEvent<HTMLImageElement>) => {
+    const { naturalWidth, naturalHeight } = event.currentTarget;
+    if (!naturalWidth || !naturalHeight) return;
+    const next = Math.min(SINGLE_MAX_RATIO, Math.max(SINGLE_MIN_RATIO, naturalWidth / naturalHeight));
+    decodedRatios.set(ratioKey(attachment), next);
+    setRatio(next);
+  };
   return (
     <button
       type="button"
@@ -75,14 +99,16 @@ function ImageThumb({ attachment, onOpen, single }: { attachment: AttachmentView
       disabled={!attachment.url || failed}
       className={cn(
         'relative block overflow-hidden rounded-[min(0.75rem,var(--jr-radius-card))] bg-surface-muted focus-visible:outline-offset-[-2px]',
-        single ? 'aspect-[4/3] w-[15rem] max-w-full' : 'aspect-square w-full',
+        single ? 'h-[11.25rem] max-w-full' : 'aspect-square w-full',
       )}
+      style={single ? { aspectRatio: String(ratio ?? SINGLE_MAX_RATIO) } : undefined}
       aria-label={t('chat.attachment.openImage', { name: attachment.name })}
     >
       {attachment.url && !failed ? (
-        // Whole image, letterboxed on the neutral surface: portrait exam/document photos stay
-        // recognisable (a center crop of a 3:4 page is mostly blank margin). Fixed box → no layout shift.
-        <img src={attachment.url} alt="" loading="lazy" className="size-full object-contain" onError={() => setFailed(true)} />
+        // Whole image (`object-contain`): portrait exam/document photos stay recognisable (a center
+        // crop of a 3:4 page is mostly blank margin). Single images get a box with their own ratio;
+        // grid cells stay square.
+        <img src={attachment.url} alt="" loading="lazy" className="size-full object-contain" onLoad={single ? onLoad : undefined} onError={() => setFailed(true)} />
       ) : (
         <span className="flex size-full items-center justify-center text-text-muted">
           <ImageOff className="size-6" aria-hidden="true" />
@@ -105,7 +131,7 @@ function FileChip({ attachment, tone }: { attachment: AttachmentView; tone: 'onD
       <span
         className={cn(
           'flex size-10 shrink-0 items-center justify-center rounded-[min(0.625rem,var(--jr-radius-input))]',
-          tone === 'onDark' ? 'bg-primary-fg/15 text-primary-fg' : 'bg-accent-soft text-accent',
+          tone === 'onDark' ? 'bg-primary-fg/15 text-primary-fg' : 'bg-accent-soft text-accent-ink',
         )}
       >
         <FileText className="size-5" strokeWidth={1.75} aria-hidden="true" />

@@ -15,6 +15,8 @@ import { dayNumber, formatTimeOfDay, formatTimeRange, weekdayShort } from '../li
 import type { PlacedEntry, WeekLayout } from '../lib/week';
 
 export const TIME_COLUMN = '3.5rem';
+/** Narrowest day column: below it the grid scrolls sideways instead of cutting every name. */
+export const MIN_DAY_COLUMN = '6.5rem';
 
 /** Hatched background of Google busy blocks (theme tokens only). */
 export const busyPattern: CSSProperties = {
@@ -56,7 +58,8 @@ export function WeekGrid({
 }: WeekGridProps) {
   const t = useT();
   const { days, window } = layout;
-  const columns = `${TIME_COLUMN} repeat(${days.length}, minmax(0, 1fr))`;
+  const columns = `${TIME_COLUMN} repeat(${days.length}, minmax(${MIN_DAY_COLUMN}, 1fr))`;
+  const minWidth = `calc(${TIME_COLUMN} + ${days.length} * ${MIN_DAY_COLUMN})`;
   const height = gridHeight(window);
   const marks = hourMarks(window);
   const hasAllDay = days.some((day) => (layout.allDay[day]?.length ?? 0) > 0);
@@ -71,84 +74,91 @@ export function WeekGrid({
   };
 
   return (
-    <div role="region" aria-label={label} aria-busy={loading || undefined} className={cn('overflow-hidden rounded-card border border-border bg-surface', className)}>
-      {/* Header: weekday + day number */}
-      <div className="grid border-b border-border" style={{ gridTemplateColumns: columns }}>
-        <div aria-hidden="true" />
-        {days.map((day) => {
-          const isToday = day === today;
-          return (
-            <div key={day} className={cn('min-w-0 border-l border-border px-2.5 pb-[0.875rem] pt-[0.8125rem]', isToday && 'bg-bg')}>
-              <p className="text-[0.6875rem] font-semibold uppercase leading-none tracking-[0.12em] text-text-muted">{weekdayShort(day)}</p>
-              <p className="mt-1 text-[1.125rem] font-bold leading-none text-text">
-                {dayNumber(day)}
-                {isToday ? <span className="sr-only"> ({t('agenda.grid.todayLabel')})</span> : null}
-              </p>
-            </div>
-          );
-        })}
-      </div>
-
-      {hasAllDay ? (
-        <div className="grid border-b border-border" style={{ gridTemplateColumns: columns }}>
-          <div className="flex items-center justify-end pr-2 text-[0.6875rem] font-semibold uppercase tracking-wide text-text-muted">{t('agenda.grid.allDay')}</div>
-          {days.map((day) => (
-            <div key={day} className="flex min-w-0 flex-col gap-1 border-l border-border p-1">
-              {(layout.allDay[day] ?? []).map((event) => (
-                <AllDayChip key={event.id} event={event} professional={professionals.get(event.professionalId)?.shortName} />
-              ))}
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      {/* Body */}
-      <div className="relative grid" style={{ gridTemplateColumns: columns, height }}>
-        {/* Time labels */}
-        <div className="relative" aria-hidden="true">
-          {marks.map((minute, index) => (
-            <span
-              key={minute}
-              className="absolute right-[0.5625rem] text-[0.6875rem] leading-none text-text-muted"
-              style={{ top: index * HOUR_PX + 6 }}
-            >
-              {formatTimeOfDay(minute)}
-            </span>
-          ))}
-        </div>
-
-        {/* Hour lines across the day columns */}
-        <div className="pointer-events-none absolute inset-y-0 right-0" style={{ left: TIME_COLUMN }} aria-hidden="true">
-          {marks.slice(1).map((minute, index) => (
-            <div key={minute} className="absolute inset-x-0 border-t border-border/70" style={{ top: (index + 1) * HOUR_PX }} />
-          ))}
-        </div>
-
-        {days.map((day) => (
-          <div key={day} className="relative min-w-0 border-l border-border" onClick={handleBackgroundClick(day)}>
-            {loading && (layout.byDay[day]?.length ?? 0) === 0 ? <ColumnSkeleton window={window} seed={day} /> : null}
-            <ul className="contents">
-              {(layout.byDay[day] ?? []).map((placed) => (
-                <li key={`${placed.item.type}-${placed.item.id}`} className="contents">
-                  <GridItem
-                    placed={placed}
-                    window={window}
-                    timeZone={timeZone}
-                    selected={placed.item.type === 'appointment' && placed.item.id === selectedId}
-                    onSelect={onSelect}
-                    professional={placed.item.type === 'external' ? professionals.get(placed.item.event.professionalId)?.shortName : undefined}
-                  />
-                </li>
-              ))}
-            </ul>
-            {day === today && nowTop !== null ? (
-              <div className="pointer-events-none absolute inset-x-0 z-20 flex items-center" style={{ top: nowTop - 1 }} aria-hidden="true">
-                <span className="-ml-1 size-2 rounded-full bg-accent" />
-                <span className="h-0.5 flex-1 bg-accent" />
+    <div
+      role="region"
+      aria-label={label}
+      aria-busy={loading || undefined}
+      className={cn('overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-card border border-border bg-surface', className)}
+    >
+      <div style={{ minWidth }}>
+        {/* Header: weekday + day number */}
+        <div data-week-header className="grid border-b border-border" style={{ gridTemplateColumns: columns }}>
+          <div aria-hidden="true" />
+          {days.map((day) => {
+            const isToday = day === today;
+            return (
+              <div key={day} className={cn('min-w-0 border-l border-border px-2.5 pb-[0.875rem] pt-[0.8125rem]', isToday && 'bg-bg')}>
+                <p className="text-[0.6875rem] font-semibold uppercase leading-none tracking-[0.12em] text-text-muted">{weekdayShort(day)}</p>
+                <p className="mt-1 text-[1.125rem] font-bold leading-none text-text">
+                  {dayNumber(day)}
+                  {isToday ? <span className="sr-only"> ({t('agenda.grid.todayLabel')})</span> : null}
+                </p>
               </div>
-            ) : null}
+            );
+          })}
+        </div>
+
+        {hasAllDay ? (
+          <div className="grid border-b border-border" style={{ gridTemplateColumns: columns }}>
+            <div className="flex items-center justify-end pr-2 text-[0.6875rem] font-semibold uppercase tracking-wide text-text-muted">{t('agenda.grid.allDay')}</div>
+            {days.map((day) => (
+              <div key={day} className="flex min-w-0 flex-col gap-1 border-l border-border p-1">
+                {(layout.allDay[day] ?? []).map((event) => (
+                  <AllDayChip key={event.id} event={event} professional={professionals.get(event.professionalId)?.shortName} />
+                ))}
+              </div>
+            ))}
           </div>
-        ))}
+        ) : null}
+
+        {/* Body */}
+        <div className="relative grid" style={{ gridTemplateColumns: columns, height }}>
+          {/* Time labels */}
+          <div className="relative" aria-hidden="true">
+            {marks.map((minute, index) => (
+              <span
+                key={minute}
+                className="absolute right-[0.5625rem] text-[0.6875rem] leading-none text-text-muted"
+                style={{ top: index * HOUR_PX + 6 }}
+              >
+                {formatTimeOfDay(minute)}
+              </span>
+            ))}
+          </div>
+
+          {/* Hour lines across the day columns */}
+          <div className="pointer-events-none absolute inset-y-0 right-0" style={{ left: TIME_COLUMN }} aria-hidden="true">
+            {marks.slice(1).map((minute, index) => (
+              <div key={minute} className="absolute inset-x-0 border-t border-border/70" style={{ top: (index + 1) * HOUR_PX }} />
+            ))}
+          </div>
+
+          {days.map((day) => (
+            <div key={day} className="relative min-w-0 border-l border-border" onClick={handleBackgroundClick(day)}>
+              {loading && (layout.byDay[day]?.length ?? 0) === 0 ? <ColumnSkeleton window={window} seed={day} /> : null}
+              <ul className="contents">
+                {(layout.byDay[day] ?? []).map((placed) => (
+                  <li key={`${placed.item.type}-${placed.item.id}`} className="contents">
+                    <GridItem
+                      placed={placed}
+                      window={window}
+                      timeZone={timeZone}
+                      selected={placed.item.type === 'appointment' && placed.item.id === selectedId}
+                      onSelect={onSelect}
+                      professional={placed.item.type === 'external' ? professionals.get(placed.item.event.professionalId)?.shortName : undefined}
+                    />
+                  </li>
+                ))}
+              </ul>
+              {day === today && nowTop !== null ? (
+                <div className="pointer-events-none absolute inset-x-0 z-20 flex items-center" style={{ top: nowTop - 1 }} aria-hidden="true">
+                  <span className="-ml-1 size-2 rounded-full bg-accent" />
+                  <span className="h-0.5 flex-1 bg-accent" />
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

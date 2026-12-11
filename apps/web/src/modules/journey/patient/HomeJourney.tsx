@@ -188,12 +188,12 @@ function TodoCard({ c }: { c: JourneyPatientCaseDto }) {
     <Card as="section" padding="md" aria-labelledby="journey-todo-title">
       <CardHeader
         title={<span id="journey-todo-title">{t('journey.todo.title')}</span>}
-        aside={count > 0 ? <span className="text-[0.875rem] text-accent">{t.plural('journey.todo.count', count)}</span> : null}
+        aside={count > 0 ? <span className="text-[0.875rem] text-accent-ink">{t.plural('journey.todo.count', count)}</span> : null}
         className="mb-[1.125rem]"
       />
       {count === 0 ? (
         <div className="flex items-center gap-3.5">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-[min(0.75rem,var(--jr-radius-input))] bg-success-soft text-success">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-[min(0.75rem,var(--jr-radius-input))] bg-success-soft text-success-ink">
             <CircleCheck className="size-5" strokeWidth={1.75} aria-hidden="true" />
           </span>
           <div className="min-w-0">
@@ -207,7 +207,7 @@ function TodoCard({ c }: { c: JourneyPatientCaseDto }) {
             const Icon = TODO_ICONS[todoVisual(item)];
             return (
               <li key={item.id} className="flex items-center gap-3.5">
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-[min(0.75rem,var(--jr-radius-input))] bg-accent-soft text-accent">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-[min(0.75rem,var(--jr-radius-input))] bg-accent-soft text-accent-ink">
                   <Icon className="size-5" strokeWidth={1.75} aria-hidden="true" />
                 </span>
                 <div className="min-w-0 flex-1">

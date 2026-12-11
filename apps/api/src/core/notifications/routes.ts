@@ -20,6 +20,7 @@ import { requireAuth } from '../http/guards.js';
 import type { ZodFastifyInstance } from '../modules/types.js';
 import { notificationToDto } from './notifier.js';
 import { isAllowedPushEndpoint } from './web-push.js';
+import { perUserRateLimit } from '../http/rate-limit.js';
 
 /** Keyset cursor: exact (microsecond) creation timestamp + id of the last item of a page. */
 interface Cursor {
@@ -149,7 +150,7 @@ export async function notificationRoutes(app: ZodFastifyInstance): Promise<void>
     '/api/push/subscriptions',
     {
       onRequest: requireAuth,
-      config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+      config: { rateLimit: perUserRateLimit('push-subscribe', 30, '1 minute') },
       schema: { body: PushSubscriptionBodySchema, response: { 201: OkResponseSchema } },
     },
     async (request, reply) => {

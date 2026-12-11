@@ -82,15 +82,17 @@ export interface ErrorStateProps {
   onRetry?: () => void;
   className?: string;
   compact?: boolean;
+  /** Replaces the default alert icon (e.g. `WifiOff` while offline). */
+  icon?: LucideIcon;
 }
 
-export function ErrorState({ title, description, error, onRetry, className, compact }: ErrorStateProps) {
+export function ErrorState({ title, description, error, onRetry, className, compact, icon: Icon = CircleAlert }: ErrorStateProps) {
   const t = useT();
   const message = description ?? (error ? errorMessage(error, t('ui.error.description')) : t('ui.error.description'));
   return (
     <div role="alert" className={cn('flex flex-col items-center text-center', compact ? 'px-4 py-6' : 'px-6 py-12', className)}>
-      <span className="mb-4 flex size-14 items-center justify-center rounded-full bg-danger-soft text-danger">
-        <CircleAlert className="size-6" strokeWidth={1.75} aria-hidden="true" />
+      <span className="mb-4 flex size-14 items-center justify-center rounded-full bg-danger-soft text-danger-ink">
+        <Icon className="size-6" strokeWidth={1.75} aria-hidden="true" />
       </span>
       <p className="text-base font-bold text-text">{title ?? t('ui.error.title')}</p>
       <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-text-muted">{message}</p>
@@ -112,12 +114,12 @@ export function ErrorState({ title, description, error, onRetry, className, comp
 export type NoticeTone = 'info' | 'success' | 'warning' | 'danger' | 'neutral' | 'accent';
 
 const noticeTones: Record<NoticeTone, { box: string; icon: LucideIcon }> = {
-  info: { box: 'bg-info-soft text-info', icon: Info },
-  success: { box: 'bg-success-soft text-success', icon: CircleCheck },
-  warning: { box: 'bg-warning-soft text-warning', icon: TriangleAlert },
-  danger: { box: 'bg-danger-soft text-danger', icon: CircleAlert },
+  info: { box: 'bg-info-soft text-info-ink', icon: Info },
+  success: { box: 'bg-success-soft text-success-ink', icon: CircleCheck },
+  warning: { box: 'bg-warning-soft text-warning-ink', icon: TriangleAlert },
+  danger: { box: 'bg-danger-soft text-danger-ink', icon: CircleAlert },
   neutral: { box: 'bg-surface-muted text-text', icon: Info },
-  accent: { box: 'bg-accent-soft text-accent', icon: Info },
+  accent: { box: 'bg-accent-soft text-accent-ink', icon: Info },
 };
 
 /** Inline banner (“Os avisos também chegam no seu WhatsApp.”). */

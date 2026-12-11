@@ -146,12 +146,18 @@ export function renderAgenda(ui: ReactNode, options: RenderOptions = {}) {
 
 /**
  * Controls `useMediaQuery`: `true` = desktop layout (week grid + side panel), `false` = small
- * screens (day list + sheets). Returns the restore function.
+ * screens (day list + sheets), or a viewport width in px, matched against `(min-width: <n>rem)`
+ * queries (16px rem). Returns the restore function.
  */
-export function mockMatchMedia(matches: boolean) {
+export function mockMatchMedia(matchesOrWidth: boolean | number) {
   const original = window.matchMedia;
+  const matchesQuery = (query: string) => {
+    if (typeof matchesOrWidth === 'boolean') return matchesOrWidth;
+    const min = /min-width:\s*([\d.]+)rem/.exec(query);
+    return min ? matchesOrWidth >= Number(min[1]) * 16 : false;
+  };
   window.matchMedia = ((query: string) => ({
-    matches,
+    matches: matchesQuery(query),
     media: query,
     onchange: null,
     addListener: () => undefined,

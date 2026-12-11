@@ -13,6 +13,9 @@ concurrency:
 permissions:
   contents: read
 
+# Actions fixadas na versão major atual (dez/2026): checkout v7, setup-node v7,
+# pnpm/action-setup v6 (aceita o pnpm 10 do "packageManager"), setup-buildx v4,
+# build-push v7. Todas rodam em node24.
 jobs:
   checks:
     name: Typecheck, testes e build
@@ -41,13 +44,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Instalar pnpm (versão do packageManager)
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
 
       - name: Instalar Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -71,7 +74,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       # Versão fixa: o ShellCheck do runner muda com a imagem do Ubuntu e versões novas
       # trazem avisos novos. Para rodar igual na sua máquina:
@@ -87,11 +90,19 @@ jobs:
       - name: Validar .env, docker-compose.yml e Caddyfile
         run: bash .github/scripts/check-deploy-config.sh
 
-      - name: Configurar Docker Buildx
-        uses: docker/setup-buildx-action@v3
+      # Proteções que não podem regredir: só o Caddy publica portas, containers sem
+      # privilégios extras (no-new-privileges, cap_drop), Postgres em rede interna,
+      # /internal bloqueado e TLS sob demanda com token (docs/DECISIONS.md SC1-SC2).
+      - name: Conferência de segurança do deploy
+        run: bash .github/scripts/check-deploy-security.sh
 
+      - name: Configurar Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # O build também confere que a fonte embutida (deploy/fonts) desenha letras de
+      # verdade nos ícones gerados (deploy/fonts/check-render.mjs).
       - name: Build da imagem (sem push)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: deploy/Dockerfile
@@ -99,3 +110,18 @@ jobs:
           tags: jornada-app:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  install-server:
+    name: install-server.sh num Ubuntu 24.04 descartável
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Roda o script dentro de um container (nunca no runner) e confere SSH sem senha
+      # mesmo com o 50-cloud-init.conf das imagens de nuvem, ufw, fail2ban, Docker,
+      # usuário de deploy, fuso horário e swap.
+      - name: Testar deploy/scripts/install-server.sh
+        run: bash .github/scripts/test-install-server.sh

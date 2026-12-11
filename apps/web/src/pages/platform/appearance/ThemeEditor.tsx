@@ -151,7 +151,7 @@ export default function ThemeEditor({ tenant }: { tenant: TenantDetailDto }) {
               <span className="text-text-muted">{t('platform.theme.allSaved')}</span>
             )}
             {Object.keys(errors).length > 0 ? (
-              <span className="text-[0.8125rem] font-medium text-danger">{t.plural('platform.theme.errorCount', Object.keys(errors).length)}</span>
+              <span className="text-[0.8125rem] font-medium text-danger-ink">{t.plural('platform.theme.errorCount', Object.keys(errors).length)}</span>
             ) : null}
           </span>
           <Button variant="secondary" size="sm" leftIcon={Eye} className="mr-auto sm:mr-0 xl:hidden" onClick={() => setPreviewOpen(true)}>

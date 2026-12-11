@@ -36,7 +36,7 @@ export function Field({
       ) : null}
       {children}
       {error ? (
-        <p id={`${id}-error`} className="text-[0.8125rem] font-medium text-danger">
+        <p id={`${id}-error`} className="text-[0.8125rem] font-medium text-danger-ink">
           {error}
         </p>
       ) : hint ? (
@@ -256,7 +256,7 @@ export function Checkbox({ id: idProp, label, description, error, size = 'md', c
         </span>
       </label>
       {error ? (
-        <p id={`${id}-error`} className="pl-8 text-[0.8125rem] font-medium text-danger">
+        <p id={`${id}-error`} className="pl-8 text-[0.8125rem] font-medium text-danger-ink">
           {error}
         </p>
       ) : null}
@@ -269,9 +269,14 @@ export function Checkbox({ id: idProp, label, description, error, size = 'md', c
 export interface SwitchProps extends Omit<ComponentProps<typeof RadixSwitch.Root>, 'children'> {
   label?: ReactNode;
   description?: ReactNode;
+  /**
+   * `sm`: the description is only shown from the `sm` breakpoint up (compact rows on phones); it
+   * stays in the DOM as the switch's accessible description.
+   */
+  descriptionFrom?: 'sm';
 }
 
-export function Switch({ id: idProp, label, description, className, ...props }: SwitchProps) {
+export function Switch({ id: idProp, label, description, descriptionFrom, className, ...props }: SwitchProps) {
   const autoId = useId();
   const id = idProp ?? autoId;
   const control = (
@@ -293,7 +298,7 @@ export function Switch({ id: idProp, label, description, className, ...props }: 
       <label htmlFor={id} className="min-w-0 cursor-pointer text-sm leading-relaxed">
         <span className="font-semibold text-text">{label}</span>
         {description ? (
-          <span id={`${id}-desc`} className="block text-text-muted">
+          <span id={`${id}-desc`} className={cn('block text-text-muted', descriptionFrom === 'sm' && 'sr-only sm:not-sr-only')}>
             {description}
           </span>
         ) : null}

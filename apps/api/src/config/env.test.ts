@@ -19,6 +19,7 @@ describe('loadEnv — UPLOAD_MAX_MB (OPS-5)', () => {
 describe('loadEnv — WhatsApp (production guards)', () => {
   const prod = {
     NODE_ENV: 'production',
+    DATABASE_URL: 'postgres://jornada:segredo@db:5432/jornada',
     JWT_SECRET: 'x'.repeat(48),
     APP_ENCRYPTION_KEY: Buffer.from('jornada-env-test-key-32-bytes!!!').toString('base64'),
   };

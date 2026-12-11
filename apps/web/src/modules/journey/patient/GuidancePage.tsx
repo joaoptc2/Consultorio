@@ -145,7 +145,7 @@ function PhaseTasks({ data }: { data: JourneyMeTasksResponse }) {
           to={PATIENT_EXAMS_PATH}
           className="mt-3 flex min-h-11 items-center gap-3.5 rounded-card border border-border bg-surface p-4 pr-5 transition-colors hover:bg-surface-muted"
         >
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-[min(0.75rem,var(--jr-radius-input))] bg-accent-soft text-accent">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-[min(0.75rem,var(--jr-radius-input))] bg-accent-soft text-accent-ink">
             <FileUp className="size-5" strokeWidth={1.75} aria-hidden="true" />
           </span>
           <span className="min-w-0 flex-1">

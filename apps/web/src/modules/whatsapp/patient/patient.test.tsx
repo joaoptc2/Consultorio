@@ -41,7 +41,8 @@ describe('Conta → WhatsApp (slot account.sections)', () => {
     });
     const toggle = await screen.findByRole('switch', { name: /^Receber avisos pelo WhatsApp/ });
     expect(toggle).toHaveAttribute('aria-checked', 'false');
-    expect(screen.getByText(/pelo número\s\+55\s11\s4000-⁠1234/)).toBeInTheDocument();
+    // Clinic number in the patient format (PW8), kept on one line (no-break spaces / word joiner).
+    expect(screen.getByText(/pelo número\s\+55\s\(11\)\s4000-⁠1234/)).toBeInTheDocument();
     expect(screen.getByText(/Autorizo a Fadel Clinic/)).toBeInTheDocument();
 
     fireEvent.click(toggle);

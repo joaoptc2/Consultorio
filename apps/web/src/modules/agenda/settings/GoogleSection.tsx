@@ -288,7 +288,7 @@ function GoogleSectionContent({ status, mode }: { status: AgendaGoogleStatusDto;
                         onChange={(event) => setEdits((current) => ({ ...current, [professional.id]: { ...row, importExternal: event.target.checked } }))}
                       />
                     ) : null}
-                    {link?.lastError ? <p className="text-[0.8125rem] text-danger">{link.lastError}</p> : null}
+                    {link?.lastError ? <p className="text-[0.8125rem] text-danger-ink">{link.lastError}</p> : null}
                   </div>
                 </li>
               );

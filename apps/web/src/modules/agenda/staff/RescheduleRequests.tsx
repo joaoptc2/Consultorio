@@ -48,7 +48,7 @@ export function RescheduleRequestsList({ onOpen, compact }: { onOpen: (request: 
             </span>
             <span className="line-clamp-2 text-sm text-text">“{request.message}”</span>
             {request.preferredPeriods ? (
-              <span className="text-[0.8125rem] text-warning">{t('agenda.detail.request.periods', { periods: request.preferredPeriods })}</span>
+              <span className="text-[0.8125rem] text-warning-ink">{t('agenda.detail.request.periods', { periods: request.preferredPeriods })}</span>
             ) : null}
           </button>
         </li>

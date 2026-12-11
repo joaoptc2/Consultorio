@@ -593,6 +593,14 @@ export const WhatsAppPatientStatusSchema = z.object({
   appointments: z
     .array(z.object({ id: z.uuid(), title: z.string(), startsAt: IsoDateTime, professionalName: z.string().nullable() }))
     .default([]),
+  /**
+   * The app invite can go out as the `jr_convite` template now (`POST /patients/:id/invite`):
+   * setting `inviteViaWhatsapp` on, the patient has no app access yet (never accepted an invite,
+   * no password), `jr_convite` approved, opt-in on record, account active (module on) and the
+   * viewer may send invites (`patients.invite` + `whatsapp.templates.send`). Optional: older
+   * servers omit it (treat as false).
+   */
+  inviteAvailable: z.boolean().optional(),
 });
 export type WhatsAppPatientStatus = z.infer<typeof WhatsAppPatientStatusSchema>;
 

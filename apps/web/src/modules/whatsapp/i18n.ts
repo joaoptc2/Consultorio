@@ -293,6 +293,12 @@ export const whatsappMessages: Record<string, string> = {
   'whatsapp.banner.appConversationHint': 'O paciente autorizou o WhatsApp: você pode chamá-lo por lá com um modelo aprovado.',
   'whatsapp.banner.sendTemplate': 'Enviar modelo',
   'whatsapp.banner.recordConsent': 'Registrar consentimento',
+  'whatsapp.template.param.firstName': 'Primeiro nome',
+  'whatsapp.template.param.clinicName': 'Nome da clínica',
+  'whatsapp.template.param.date': 'Data',
+  'whatsapp.template.param.time': 'Hora',
+  'whatsapp.banner.showDetails': 'Ver detalhes do WhatsApp',
+  'whatsapp.banner.hideDetails': 'Ocultar detalhes do WhatsApp',
 
   // ------------------------------------------------------------------ template picker
   'whatsapp.template.title': 'Enviar modelo aprovado',

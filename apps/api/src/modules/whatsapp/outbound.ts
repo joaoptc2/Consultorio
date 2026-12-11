@@ -488,26 +488,33 @@ export interface StatusInput {
 }
 
 /**
+ * Outcome of `applyStatus`: `applied` (the message advanced), `unchanged` (stale, duplicate or
+ * ignored status) or `unknown` (no outbound message with this wamid — yet: Meta may deliver the
+ * status before the send job stored the wamid it just got back; see `processWebhookJob`).
+ */
+export type ApplyStatusResult = 'applied' | 'unchanged' | 'unknown';
+
+/**
  * Applies a delivery status to `whatsapp_messages` (only advances; `failed` is terminal) and the
  * aggregate of the chat message's parts (any failed → failed; else the least advanced part) to
  * the chat (`setDeliveryStatus`, which broadcasts `chat:message:updated`).
  */
-export async function applyStatus(rt: WhatsAppRuntime, account: WhatsAppAccountRow, s: StatusInput, chat?: ChatService): Promise<boolean> {
+export async function applyStatus(rt: WhatsAppRuntime, account: WhatsAppAccountRow, s: StatusInput, chat?: ChatService): Promise<ApplyStatusResult> {
   const status = s.status.toLowerCase();
   const rank = STATUS_RANK[status];
-  if (rank === undefined || status === 'queued' || status === 'skipped') return false;
+  if (rank === undefined || status === 'queued' || status === 'skipped') return 'unchanged';
   const [row] = await rt.ctx.db
     .select()
     .from(whatsappMessages)
     .where(and(eq(whatsappMessages.tenantId, account.tenantId), eq(whatsappMessages.wamid, s.wamid), eq(whatsappMessages.direction, 'out')))
     .limit(1);
-  if (!row) return false;
+  if (!row) return 'unknown';
   const pricing = s.pricingCategory ? { pricingCategory: clip(s.pricingCategory, 40) } : {};
   if ((STATUS_RANK[row.status] ?? -1) >= rank) {
     if (s.pricingCategory && !row.pricingCategory) {
       await rt.ctx.db.update(whatsappMessages).set(pricing).where(and(eq(whatsappMessages.tenantId, account.tenantId), eq(whatsappMessages.id, row.id)));
     }
-    return false;
+    return 'unchanged';
   }
   const stamp =
     status === 'sent' ? { sentAt: s.at } : status === 'delivered' ? { deliveredAt: s.at } : status === 'read' ? { readAt: s.at } : { failedAt: s.at };
@@ -530,9 +537,9 @@ export async function applyStatus(rt: WhatsAppRuntime, account: WhatsAppAccountR
         .set(pricing)
         .where(and(eq(whatsappMessages.tenantId, account.tenantId), eq(whatsappMessages.id, row.id), isNull(whatsappMessages.pricingCategory)));
     }
-    return false;
+    return 'unchanged';
   }
-  if (!row.chatMessageId) return true;
+  if (!row.chatMessageId) return 'applied';
 
   const parts = await rt.ctx.db
     .select({ status: whatsappMessages.status, errorCode: whatsappMessages.errorCode, errorTitle: whatsappMessages.errorTitle, errorDetail: whatsappMessages.errorDetail })
@@ -565,7 +572,7 @@ export async function applyStatus(rt: WhatsAppRuntime, account: WhatsAppAccountR
   if (status === 'failed' && (s.error?.code === '131042' || s.error?.code === '131031')) {
     await recordAccountError(rt, account, new WhatsAppApiError({ status: 200, message: s.error.title ?? 'Falha', code: s.error.code, title: s.error.title }));
   }
-  return true;
+  return 'applied';
 }
 
 /** `whatsapp.fake.status`: next simulated status of a fake send. */

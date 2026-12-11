@@ -120,7 +120,7 @@ function ExamCard({ exam, canSend, maxFiles, onSend }: { exam: JourneyExamDto; c
   return (
     <Card padding="none" className="flex flex-col gap-3 p-4 pr-5">
       <div className="flex items-start gap-3.5">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-[min(0.75rem,var(--jr-radius-input))] bg-accent-soft text-accent">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-[min(0.75rem,var(--jr-radius-input))] bg-accent-soft text-accent-ink">
           <FlaskConical className="size-5" strokeWidth={1.75} aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">

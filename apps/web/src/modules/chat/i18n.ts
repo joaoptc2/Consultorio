@@ -74,6 +74,7 @@ export const chatMessages: Record<string, string> = {
   // composer
   'chat.composer.placeholder': 'Escreva sua mensagem',
   'chat.composer.replyAs': 'Responder como {name}',
+  'chat.composer.replyShort': 'Responder…',
   'chat.composer.send': 'Enviar mensagem',
   'chat.composer.sendLabel': 'Enviar',
   'chat.composer.attach': 'Anexar foto, PDF, áudio ou vídeo',
@@ -139,7 +140,7 @@ export const chatMessages: Record<string, string> = {
   'chat.inbox.loadMore': 'Carregar mais',
   'chat.inbox.noMessages': 'Sem mensagens',
   'chat.inbox.previewTeam': 'Você: {text}',
-  'chat.inbox.previewSystem': 'Automática: {text}',
+  'chat.inbox.previewSystem': 'Clínica: {text}',
   'chat.inbox.typing': 'digitando…',
   'chat.inbox.unread.one': '1 mensagem não lida',
   'chat.inbox.unread.other': '{count} mensagens não lidas',

@@ -55,6 +55,7 @@ export async function buildBootstrap(core: CoreContext, tenant: TenantContext): 
     },
     modules,
     push: { publicKey: core.push.publicKey ?? null },
+    uploads: { maxMb: core.env.UPLOAD_MAX_MB },
   };
 }
 

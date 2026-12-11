@@ -16,7 +16,7 @@ import {
 } from '@jornada/shared';
 import { describe, expect, it } from 'vitest';
 import { whatsappMessages } from './i18n';
-import { KNOWN_NAME_STATUSES, KNOWN_TEMPLATE_CATEGORIES, KNOWN_TEMPLATE_STATUSES } from './lib/format';
+import { KNOWN_NAME_STATUSES, KNOWN_TEMPLATE_CATEGORIES, KNOWN_TEMPLATE_STATUSES, TEMPLATE_PARAM_IDS } from './lib/format';
 import { CHECKLIST_STEPS } from './settings/ChecklistCard';
 
 const SOURCES = import.meta.glob(['./**/*.{ts,tsx}', '!./**/*.test.{ts,tsx}', '!./test/**', '!./i18n.ts'], {
@@ -47,6 +47,7 @@ const EXPANSIONS: Record<string, readonly string[]> = {
   'whatsapp.settings.': BOOLEAN_SETTINGS,
   'whatsapp.template.': WHATSAPP_STAFF_TEMPLATE_KEYS,
   'whatsapp.template.blocked.': ['not_connected', 'no_phone', 'patient_unavailable', 'consent_required'],
+  'whatsapp.template.param.': [...new Set(Object.values(TEMPLATE_PARAM_IDS).flat())],
   'whatsapp.templates.category.': KNOWN_TEMPLATE_CATEGORIES,
   'whatsapp.templates.status.': KNOWN_TEMPLATE_STATUSES,
   'whatsapp.unmatched.empty.': WHATSAPP_UNMATCHED_STATUSES,

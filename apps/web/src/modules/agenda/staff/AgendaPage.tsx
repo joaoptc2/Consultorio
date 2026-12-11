@@ -39,6 +39,9 @@ const navButtonClasses =
   'inline-flex size-11 shrink-0 items-center justify-center rounded-control border-[1.5px] border-border bg-surface text-text outline-none transition-colors hover:bg-surface-muted ' +
   'focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:pointer-events-none disabled:opacity-45';
 
+/** Viewport from which the appointment detail sits beside the week grid (Tailwind `min-[100rem]:`). */
+export const SIDE_PANEL_QUERY = '(min-width: 100rem)';
+
 export default function AgendaPage() {
   useAgendaStaffRealtime();
   const t = useT();
@@ -50,7 +53,9 @@ export default function AgendaPage() {
   const now = useNow();
   const today = dayKeyOf(now, timeZone);
   const isWide = useMediaQuery('(min-width: 48rem)');
-  const isXl = useMediaQuery('(min-width: 80rem)');
+  // Side detail column only on very wide screens: below 100rem (1600px) it would squeeze the six
+  // day columns to ~120px (names cut at 1440px), so the detail opens as an overlay sheet instead.
+  const isXl = useMediaQuery(SIDE_PANEL_QUERY);
   const googleResult = useGoogleCallbackNotice();
 
   const selectedId = params.get(AGENDA_PARAMS.appointment);
@@ -249,9 +254,9 @@ export default function AgendaPage() {
               type="button"
               onClick={() => setRequestsOpen(true)}
               className={cn(
-                "relative inline-flex h-10 items-center gap-2 rounded-control bg-warning-soft px-4 text-[0.8125rem] font-semibold text-warning outline-none transition-opacity hover:opacity-85 after:absolute after:-inset-y-0.5 after:inset-x-0 after:content-['']",
+                "relative inline-flex h-10 items-center gap-2 rounded-control bg-warning-soft px-4 text-[0.8125rem] font-semibold text-warning-ink outline-none transition-opacity hover:opacity-85 after:absolute after:-inset-y-0.5 after:inset-x-0 after:content-['']",
                 'focus-visible:ring-2 focus-visible:ring-warning focus-visible:ring-offset-2 focus-visible:ring-offset-bg',
-                isXl && !selectedId && 'xl:hidden',
+                isXl && !selectedId && 'min-[100rem]:hidden',
               )}
             >
               <CalendarClock className="size-4" aria-hidden="true" />
@@ -263,7 +268,7 @@ export default function AgendaPage() {
       </div>
 
       {/* Grid / list + detail */}
-      <div className="mt-[1.125rem] xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start xl:gap-[1.375rem]">
+      <div className="mt-[1.125rem] min-[100rem]:grid min-[100rem]:grid-cols-[minmax(0,1fr)_20rem] min-[100rem]:items-start min-[100rem]:gap-[1.375rem]">
         <div className="min-w-0">
           {appointmentsQuery.isError && !appointmentsQuery.data ? (
             <Card padding="none">
@@ -301,7 +306,7 @@ export default function AgendaPage() {
         </div>
 
         {isXl ? (
-          <aside className="flex flex-col gap-6 xl:sticky xl:top-8" aria-label={t('agenda.detail.label')}>
+          <aside className="flex flex-col gap-6 min-[100rem]:sticky min-[100rem]:top-8" aria-label={t('agenda.detail.label')}>
             {selectedId ? (
               detailPanel('card')
             ) : (

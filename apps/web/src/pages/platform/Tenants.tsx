@@ -120,7 +120,7 @@ export default function TenantsPage() {
           leftIcon={Search}
           pill
           aria-label={t('platform.tenants.search')}
-          placeholder={t('platform.tenants.search')}
+          placeholder={t('platform.tenants.searchPlaceholder')}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />

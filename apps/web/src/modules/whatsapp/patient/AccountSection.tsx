@@ -9,7 +9,7 @@ import { useTimezone } from '@/core/tenant';
 import { Card, Notice, SectionLabel, Skeleton, Switch } from '@/core/ui';
 import { whatsappKeys } from '../api';
 import { useMyWhatsAppConsent } from '../hooks/queries';
-import { displayPhone, unbreakablePhone } from '../lib/format';
+import { clinicPhone, displayPhone, unbreakablePhone } from '../lib/format';
 import { useDecideConsent } from './consent';
 
 /** The versioned consent text (brand, purpose, Meta as processor, how to stop). */
@@ -82,7 +82,7 @@ export function AccountSection({ role }: { userId: string; role: Role }) {
             optedIn && phone
               ? t('whatsapp.patient.toggleOn', { phone })
               : data.displayPhone
-                ? t('whatsapp.patient.toggleHintFrom', { phone: unbreakablePhone(data.displayPhone) })
+                ? t('whatsapp.patient.toggleHintFrom', { phone: unbreakablePhone(clinicPhone(data.displayPhone)) })
                 : t('whatsapp.patient.toggleHint')
           }
         />

@@ -5,7 +5,7 @@
  * for the 3rd dressing photo), Fernanda (evaluation, no date), Paula (surgery today) and Lívia
  * (completed). Aurora gets a smaller set. Idempotent per tenant (skips when templates exist).
  */
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import sharp from 'sharp';
 import {
   JourneyTemplateBodySchema,
@@ -14,7 +14,7 @@ import {
   type JourneyTaskInput,
   type JourneyTemplateBody,
 } from '@jornada/shared';
-import { users } from '../../core/db/schema.js';
+import { notifications, users } from '../../core/db/schema.js';
 import type { ModuleContext } from '../../core/modules/types.js';
 import { JourneyDomain } from './domain.js';
 import { messages, staffCaseUrl } from './messages.js';
@@ -30,7 +30,14 @@ import {
   journeyTemplates,
 } from './schema.js';
 import { JourneyTemplates } from './templates.js';
-import { DEMO_MARIANA_SURGERY_DAYS, demoMarianaAnesthesiaOffset } from '../../core/demo/dates.js';
+import {
+  DEMO_MARIANA_SURGERY_DAYS,
+  demoActivityShift,
+  demoLocalAt,
+  demoMarianaAnesthesiaOffset,
+  demoNotFuture,
+  demoRecentAt,
+} from '../../core/demo/dates.js';
 import { formatDayMonth, localDateAt } from './time.js';
 
 // ------------------------------------------------------------------------------------------------
@@ -513,6 +520,10 @@ export async function seedJourneyDemo(ctx: ModuleContext, tenant: { id: string; 
   const admin = people.find((u) => u.role === 'admin') ?? null;
   const tz = await domain.timezone(tenantId);
   const now = new Date();
+  // Past activity in business hours, never in the future (core/demo/dates.ts): exams uploaded at
+  // 08:40 and reviewed at 10:40 on the latest day both already happened (today or the day before).
+  const examShift = demoActivityShift(now, tz, { day: 0, time: '10:40' });
+  const recentUpload = demoLocalAt(now, tz, examShift, '08:40');
   const caseSpecs = tenant.slug === 'fadel' ? fadelCases(now, tz) : tenant.slug === 'aurora' ? auroraCases() : [];
 
   for (const spec of caseSpecs) {
@@ -530,7 +541,7 @@ export async function seedJourneyDemo(ctx: ModuleContext, tenant: { id: string; 
       location: spec.location ?? null,
       nextStepNote: spec.note ? spec.note({ surgeryAt, tz }) : null,
     });
-    const startedAt = spec.consultDay !== undefined ? localDateAt(now, spec.consultDay, 10, 0, tz) : now;
+    const startedAt = spec.consultDay !== undefined ? demoNotFuture(now, localDateAt(now, spec.consultDay, 10, 0, tz)) : demoRecentAt(now, tz, '10:00');
     await ctx.db
       .update(journeyCases)
       .set({ startedAt, createdAt: startedAt })
@@ -560,8 +571,8 @@ export async function seedJourneyDemo(ctx: ModuleContext, tenant: { id: string; 
       const state = spec.exams?.[exam.name] ?? 'pending';
       if (state === 'pending') continue;
       const submittedAt = surgeryAt
-        ? new Date(Math.min(now.getTime() - 3_600_000, surgeryAt.getTime() - 9 * 86_400_000))
-        : new Date(now.getTime() - 86_400_000);
+        ? new Date(Math.min(recentUpload.getTime(), surgeryAt.getTime() - 9 * 86_400_000))
+        : demoLocalAt(now, tz, examShift - 1, '08:40');
       const file = await ctx.files.save({
         tenantId,
         uploadedBy: patient.id,
@@ -578,12 +589,12 @@ export async function seedJourneyDemo(ctx: ModuleContext, tenant: { id: string; 
         .update(journeyCaseExams)
         .set(
           state === 'approved'
-            ? { status: 'approved', submittedAt, reviewedAt: new Date(submittedAt.getTime() + 4 * 3_600_000), reviewedBy: reviewer }
+            ? { status: 'approved', submittedAt, reviewedAt: demoNotFuture(now, new Date(submittedAt.getTime() + 2 * 3_600_000)), reviewedBy: reviewer }
             : { status: 'submitted', submittedAt },
         )
         .where(and(eq(journeyCaseExams.tenantId, tenantId), eq(journeyCaseExams.id, exam.id)));
       if (state === 'submitted' && spec.notifySubmitted) {
-        await ctx.notify.notify({
+        const sent = await ctx.notify.notify({
           tenantId,
           roles: ['admin', 'staff'],
           userIds: surgeon ? [surgeon.id] : [],
@@ -594,6 +605,14 @@ export async function seedJourneyDemo(ctx: ModuleContext, tenant: { id: string; 
           tag: `journey-exam-${exam.id}`,
           push: false,
         });
+        // The bell shows the upload time, not the moment the seed ran.
+        const ids = sent.notifications.map((n) => n.id);
+        if (ids.length > 0) {
+          await ctx.db
+            .update(notifications)
+            .set({ createdAt: submittedAt })
+            .where(and(eq(notifications.tenantId, tenantId), inArray(notifications.id, ids)));
+        }
       }
     }
 
@@ -608,7 +627,7 @@ export async function seedJourneyDemo(ctx: ModuleContext, tenant: { id: string; 
         (done.has('*pre') && task.phase === 'pre') ||
         (done.has('*post-due') && task.phase === 'post' && dueSoFar && task.kind !== 'upload');
       if (!complete) continue;
-      const completedAt = task.dueAt && task.dueAt.getTime() < now.getTime() ? task.dueAt : new Date(now.getTime() - 2 * 3_600_000);
+      const completedAt = task.dueAt && task.dueAt.getTime() < now.getTime() ? task.dueAt : demoRecentAt(now, tz, '08:15');
       if (task.kind === 'upload') {
         const file = await ctx.files.save({
           tenantId,
@@ -630,7 +649,7 @@ export async function seedJourneyDemo(ctx: ModuleContext, tenant: { id: string; 
     }
 
     if (spec.status === 'completed') {
-      const completedAt = localDateAt(now, -(spec.completedDaysAgo ?? 0), 11, 0, tz);
+      const completedAt = demoNotFuture(now, localDateAt(now, -(spec.completedDaysAgo ?? 0), 11, 0, tz));
       await ctx.db
         .update(journeyCases)
         .set({ status: 'completed', completedAt })

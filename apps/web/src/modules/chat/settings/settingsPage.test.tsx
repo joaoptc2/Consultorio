@@ -99,6 +99,9 @@ describe('chat settings (/painel/configuracoes/mensagens)', () => {
       routes: { 'GET /api/m/chat/quick-replies': { items: [] }, 'GET /api/admin/modules': { items: [chatModule()] } },
     });
     expect(await screen.findByText('Nenhuma resposta rápida')).toBeInTheDocument();
+    // PW10: the intro keeps a 16rem basis so “Nova resposta” wraps below it on phones (the text was
+    // squeezed into a ~120px column at 375px).
+    expect(document.querySelector('[data-quick-replies-intro]')?.className).toContain('flex-[1_1_16rem]');
     fireEvent.click(screen.getByRole('button', { name: 'Nova resposta' }));
     const dialog = await screen.findByRole('dialog', { name: 'Nova resposta rápida' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));

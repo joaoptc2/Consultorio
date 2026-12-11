@@ -16,7 +16,7 @@
 import { count, eq } from 'drizzle-orm';
 import type { AgendaAppointmentKind, AgendaAppointmentStatus, AgendaLocationKind, AgendaSettings } from '@jornada/shared';
 import { users } from '../../core/db/schema.js';
-import { demoMarianaAnesthesiaOffset } from '../../core/demo/dates.js';
+import { demoLocalAt, demoMarianaAnesthesiaOffset, demoNotFuture, demoRecentAt } from '../../core/demo/dates.js';
 import type { JourneyPatientSummary } from '../../core/services/contracts.js';
 import { tenantInfo } from './repo.js';
 import type { AgendaRuntime } from './runtime.js';
@@ -63,7 +63,8 @@ interface AppointmentSpec {
   patientNotes?: string;
   /** Moving the day when it falls outside `weekDays` or collides: 1 = forward, -1 = backward. */
   shift?: 1 | -1;
-  reschedule?: { message: string; preferredPeriods: string | null; hoursAgo: number };
+  /** `at`: local wall-clock time of the request (today when already past, else the day before). */
+  reschedule?: { message: string; preferredPeriods: string | null; at: string };
 }
 
 interface TenantSpec {
@@ -119,7 +120,7 @@ const FADEL: TenantSpec = {
       time: '15:00',
       location: 'clinic',
       status: 'reschedule_requested',
-      reschedule: { message: 'Surgiu um compromisso no trabalho nesse horário. Consigo ir em outro dia?', preferredPeriods: 'Manhãs, quinta ou sexta', hoursAgo: 3 },
+      reschedule: { message: 'Surgiu um compromisso no trabalho nesse horário. Consigo ir em outro dia?', preferredPeriods: 'Manhãs, quinta ou sexta', at: '08:20' },
     },
     { patient: 'fernanda', professional: 'samir', type: 'planning', day: { nextWeek: 2 }, time: '10:00', location: 'clinic', status: 'pending_confirmation', notes: 'Levar orçamento e datas livres para a cirurgia.' },
     { patient: 'fernanda', professional: 'samir', type: 'first', day: { fromToday: -1 }, time: '10:00', location: 'clinic', status: 'completed' },
@@ -281,7 +282,10 @@ export async function seedAgendaDemo(rt: AgendaRuntime, tenant: { id: string; sl
         notes: a.notes ?? null,
         patientNotes: a.patientNotes ?? null,
         status: a.status,
-        confirmedAt: confirmed ? new Date(Math.min(now.getTime(), startsAt.getTime()) - 2 * 86_400_000) : null,
+        // Two days before (past appointments) or two days ago at 10:30 (upcoming ones): business hours, never future.
+        confirmedAt: confirmed
+          ? demoNotFuture(now, startsAt.getTime() <= now.getTime() ? new Date(startsAt.getTime() - 2 * 86_400_000) : demoLocalAt(now, timezone, -2, '10:30'))
+          : null,
         caseId: kind === 'surgery' && summary?.caseId ? summary.caseId : null,
         createdBy: creator?.id ?? null,
         updatedBy: creator?.id ?? null,
@@ -297,7 +301,7 @@ export async function seedAgendaDemo(rt: AgendaRuntime, tenant: { id: string; sl
         patientId: patient.id,
         message: a.reschedule.message,
         preferredPeriods: a.reschedule.preferredPeriods,
-        createdAt: new Date(now.getTime() - a.reschedule.hoursAgo * 3_600_000),
+        createdAt: demoRecentAt(now, timezone, a.reschedule.at),
       });
     }
   }

@@ -18,11 +18,23 @@ export interface MigrationScope {
   folder: string;
 }
 
-/** Core first, then each installed module in dependency order. Scopes without a journal are skipped. */
-export function migrationScopes(modules: readonly ApiModuleDefinition[]): { run: MigrationScope[]; skipped: string[] } {
+/**
+ * Core first, then each installed module in dependency order. Module scopes without a journal are
+ * skipped; the core journal is mandatory — without it the image was packaged without its migration
+ * files and the server would start on an empty database (throws a pt-BR message).
+ */
+export function migrationScopes(
+  modules: readonly ApiModuleDefinition[],
+  coreDir: string = coreMigrationsDir(),
+): { run: MigrationScope[]; skipped: string[] } {
   const registry = new ModuleRegistry(modules);
+  if (!existsSync(path.join(coreDir, 'meta', '_journal.json'))) {
+    throw new Error(
+      `Migrações do core não encontradas em ${coreDir} (falta meta/_journal.json). A aplicação foi empacotada sem a pasta de migrações — confira o deploy/Dockerfile (cópia de src/**/migrations) ou a variável API_ROOT.`,
+    );
+  }
   const all: MigrationScope[] = [
-    { scope: 'core', folder: coreMigrationsDir() },
+    { scope: 'core', folder: coreDir },
     ...registry.keys.map((key) => ({ scope: key, folder: moduleMigrationsDir(key) })),
   ];
   const run: MigrationScope[] = [];
@@ -39,8 +51,10 @@ export async function runMigrations(opts: {
   databaseUrl: string;
   modules: readonly ApiModuleDefinition[];
   logger: FastifyBaseLogger;
+  /** Core migrations folder (default: `src/core/db/migrations` under the package root). */
+  coreDir?: string;
 }): Promise<{ applied: string[]; skipped: string[] }> {
-  const { run, skipped } = migrationScopes(opts.modules);
+  const { run, skipped } = migrationScopes(opts.modules, opts.coreDir);
   const sql = createSql(opts.databaseUrl, { max: 1, appName: 'jornada-migrate' });
   try {
     await sql`select pg_advisory_lock(${MIGRATION_LOCK_KEY})`;

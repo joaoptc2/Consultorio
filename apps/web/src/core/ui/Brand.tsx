@@ -9,16 +9,18 @@ export interface WordmarkProps {
   className?: string;
   /** Override the text (e.g. previews); default `theme.brand.wordmark.text`. */
   text?: string;
+  /** Narrow slot: wrap a long name to at most 2 lines (`wordmark-fit`) instead of overflowing. */
+  fit?: boolean;
 }
 
 /**
  * Brand wordmark in text (“FADEL CLINIC”), using the theme wordmark settings
  * (letter spacing, weight, uppercase) via CSS variables. Color = currentColor.
  */
-export function Wordmark({ size = 'md', className, text }: WordmarkProps) {
+export function Wordmark({ size = 'md', className, text, fit = false }: WordmarkProps) {
   const { theme } = useTheme();
   return (
-    <span className={cn('wordmark inline-block font-sans', wordmarkSizes[size], className)} translate="no">
+    <span className={cn('wordmark inline-block font-sans', wordmarkSizes[size], fit && 'wordmark-fit', className)} translate="no">
       {text ?? theme.brand.wordmark.text}
     </span>
   );
@@ -33,25 +35,31 @@ export interface BrandLogoProps {
   imageClassName?: string;
 }
 
-/** Tenant logo image when uploaded, otherwise the text wordmark. */
+/**
+ * Tenant logo image when uploaded, otherwise the text wordmark. Never wider than its slot (a flex
+ * item that can shrink): a long clinic name wraps to 2 lines and a wide logo scales down, so neither
+ * runs under the bell next to it.
+ */
 export function BrandLogo({ variant = 'default', size = 'md', className, imageClassName = 'h-8' }: BrandLogoProps) {
   const { theme, assets } = useTheme();
   const [failed, setFailed] = useState(false);
   const url = variant === 'onDark' ? (assets.logoDarkUrl ?? assets.logoUrl) : assets.logoUrl;
   if (url && !failed) {
     return (
-      <img
-        src={url}
-        alt={theme.brand.name}
-        className={cn('block w-auto max-w-[12rem] object-contain', imageClassName, className)}
-        onError={() => setFailed(true)}
-      />
+      <span className={cn('block min-w-0', className)}>
+        <img
+          src={url}
+          alt={theme.brand.name}
+          className={cn('block w-auto max-w-[min(12rem,100%)] object-contain object-left', imageClassName)}
+          onError={() => setFailed(true)}
+        />
+      </span>
     );
   }
   return (
-    <span className={className}>
+    <span className={cn('block min-w-0', className)}>
       <span aria-hidden="true">
-        <Wordmark size={size} />
+        <Wordmark size={size} fit />
       </span>
       <span className="sr-only">{theme.brand.name}</span>
     </span>

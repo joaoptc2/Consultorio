@@ -18,6 +18,8 @@ describe('cn()', () => {
     expect(cn('px-2.5 py-0.5', 'px-3')).toBe('py-0.5 px-3');
     expect(cn('bg-accent-soft text-accent', 'bg-primary text-primary-fg')).toBe('bg-primary text-primary-fg');
     expect(cn('text-text', 'text-text-muted')).toBe('text-text-muted');
+    expect(cn('bg-warning-soft text-warning-ink', 'text-danger-ink')).toBe('bg-warning-soft text-danger-ink');
+    expect(cn('text-accent-ink', 'text-sm')).toBe('text-accent-ink text-sm');
     expect(cn('bg-surface', 'bg-surface-muted')).toBe('bg-surface-muted');
     expect(cn('text-xs', 'text-[0.6875rem]')).toBe('text-[0.6875rem]');
     expect(cn('border border-border', 'border-event-consult-border')).toBe('border border-event-consult-border');

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { contrastRatio, isDarkColor, mixOklab, parseColor, relativeLuminance, toHex } from './color.js';
-import { DEFAULT_THEME_COLORS, EVENT_TEXT_COLORS, defaultTheme, themeColorScheme, themeToCssVars } from './theme.js';
+import { contrastRatio, ensureContrast, isDarkColor, mixOklab, parseColor, relativeLuminance, toHex } from './color.js';
+import { DEFAULT_THEME_COLORS, EVENT_TEXT_COLORS, INK_COLORS, defaultTheme, themeColorScheme, themeInkColors, themeToCssVars } from './theme.js';
 
 describe('color', () => {
   it('parses hex, rgb() and hsl()', () => {
@@ -53,5 +53,35 @@ describe('EVENT_TEXT_COLORS', () => {
       const fg = mixOklab(DEFAULT_THEME_COLORS[spec.mix], spec.weight, DEFAULT_THEME_COLORS[spec.base])!;
       expect(contrastRatio(fg, DEFAULT_THEME_COLORS[spec.bg])).toBeGreaterThanOrEqual(spec.min);
     }
+  });
+});
+
+describe('ensureContrast / ink colors', () => {
+  it('returns the color untouched when it already passes', () => {
+    expect(ensureContrast('#1F2321', ['#FFFFFF', '#ECECE9'])).toBe('#1F2321');
+  });
+
+  it('darkens on light backgrounds and lightens on dark ones, just enough', () => {
+    const dark = ensureContrast('#A86A12', ['#FBF0DC']);
+    expect(contrastRatio(dark, '#FBF0DC')).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(dark, '#FBF0DC')).toBeLessThan(4.8);
+    const light = ensureContrast('#5A4A2A', ['#121414', '#1C1F1E']);
+    expect(relativeLuminance(parseColor(light)!)).toBeGreaterThan(relativeLuminance(parseColor('#5A4A2A')!));
+    expect(contrastRatio(light, '#1C1F1E')).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('honours a custom minimum', () => {
+    expect(contrastRatio(ensureContrast('#FFD400', ['#FFFFFF'], 3), '#FFFFFF')).toBeGreaterThanOrEqual(3);
+  });
+
+  it('derives every ink color of the default theme as AA and exposes them as --jr-*-ink', () => {
+    const inks = themeInkColors(DEFAULT_THEME_COLORS);
+    const vars = themeToCssVars(defaultTheme);
+    for (const spec of INK_COLORS) {
+      for (const bg of spec.bgs) expect(contrastRatio(inks[spec.id], DEFAULT_THEME_COLORS[bg])).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(vars['--jr-warning-ink']).toBe(inks.warningInk);
+    expect(vars['--jr-text-muted-ink']).toBe(inks.textMutedInk);
+    expect(vars['--jr-text-muted']).toBe(DEFAULT_THEME_COLORS.textMuted);
   });
 });

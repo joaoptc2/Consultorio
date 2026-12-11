@@ -17,6 +17,14 @@ export interface FileStorage {
 
 const KEY_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*(\/[a-zA-Z0-9][a-zA-Z0-9._-]*)*$/;
 
+/**
+ * Explicit permissions (never world-readable/writable), independent of the process umask:
+ * `docker compose exec` runs scripts such as the seed with umask 0000, which would otherwise create
+ * 0777 folders inside the uploads volume (docs/DECISIONS.md SC4).
+ */
+const DIR_MODE = 0o750;
+const FILE_MODE = 0o640;
+
 /** Local disk storage under `STORAGE_DIR/<key>` (keys start with the tenant id). */
 export class LocalFileStorage implements FileStorage {
   constructor(private readonly rootDir: string) {}
@@ -33,10 +41,10 @@ export class LocalFileStorage implements FileStorage {
 
   async put(key: string, data: Buffer | Readable): Promise<void> {
     const full = this.resolve(key);
-    await mkdir(path.dirname(full), { recursive: true });
+    await mkdir(path.dirname(full), { recursive: true, mode: DIR_MODE });
     const tmp = `${full}.part`;
     try {
-      const out = createWriteStream(tmp, { flags: 'wx', mode: 0o640 });
+      const out = createWriteStream(tmp, { flags: 'wx', mode: FILE_MODE });
       if (Buffer.isBuffer(data)) {
         await new Promise<void>((resolve, reject) => {
           out.on('error', reject);
@@ -73,7 +81,7 @@ export class LocalFileStorage implements FileStorage {
 
   async move(fromKey: string, toKey: string): Promise<void> {
     const to = this.resolve(toKey);
-    await mkdir(path.dirname(to), { recursive: true });
+    await mkdir(path.dirname(to), { recursive: true, mode: DIR_MODE });
     await rename(this.resolve(fromKey), to);
   }
 }

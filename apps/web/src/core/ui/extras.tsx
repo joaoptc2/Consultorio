@@ -232,7 +232,7 @@ export function ActionsMenu({ items, label, className }: { items: ActionsMenuIte
                 className={cn(
                   'flex min-h-10 cursor-pointer select-none items-center gap-2.5 rounded-[min(0.6rem,var(--jr-radius-input))] px-3 text-sm font-medium outline-none',
                   'data-[highlighted]:bg-surface-muted data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
-                  item.tone === 'danger' && 'text-danger',
+                  item.tone === 'danger' && 'text-danger-ink',
                 )}
               >
                 {Icon ? <Icon className="size-4 shrink-0" aria-hidden="true" /> : null}

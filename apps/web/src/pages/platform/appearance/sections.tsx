@@ -128,7 +128,7 @@ export function PresetsSection({ draft, onChange, onRestore }: SectionProps & { 
               </span>
               <span className="flex items-center justify-between gap-2">
                 <span className="text-sm font-semibold">{t(`platform.theme.preset.${preset.id}`)}</span>
-                {active ? <Check className="size-4 text-success" aria-label={t('platform.theme.presets.active')} /> : null}
+                {active ? <Check className="size-4 text-success-ink" aria-label={t('platform.theme.presets.active')} /> : null}
               </span>
               <span className="text-[0.8125rem] leading-snug text-text-muted">
                 {t(`platform.theme.preset.${preset.id}.description`)} · {firstFamily(preset.look.typography.fontHeading)}

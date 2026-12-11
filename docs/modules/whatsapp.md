@@ -129,7 +129,11 @@ Bootstrap (`publicSettings`): `{ connected, displayPhone }`, calculados da conta
   → sino do app como reserva.
 - **Status (§9):** `statuses[]` atualiza a parte pelo wamid (só avança; `failed` é final); agregado da
   mensagem = qualquer `failed` → `failed`, senão a parte menos avançada; `chat.setDeliveryStatus` emite
-  `chat:message:updated`. Wamid desconhecido é ignorado.
+  `chat:message:updated`. Wamid desconhecido e recente (até 15 min) volta para a fila: a Meta pode avisar
+  “entregue” antes de o job de envio gravar a linha em `whatsapp_messages`, então só os status sem dono são
+  reenfileirados em `whatsapp.webhook` com `statusRetry` (3 tentativas, depois de 3 s, 15 s e 60 s;
+  `STATUS_RETRY_DELAYS_SECONDS`). Esgotadas as tentativas, ou se o status for antigo, ele é descartado com
+  um log `info` (sem conteúdo).
 - **Leitura:** `chat.conversation.read` → job `whatsapp.mark.read` (marca a última mensagem recebida não
   lida, até ~29 dias).
 - **Modelos (§10):** catálogo em `templates.ts` (pt_BR, UTILITY, sem dado clínico):
@@ -166,7 +170,7 @@ Bootstrap (`publicSettings`): `{ connected, displayPhone }`, calculados da conta
 | `GET /templates` | `whatsapp.manage` | Catálogo + status (`NOT_CREATED` antes de criar) + modelos `custom` da WABA. |
 | `POST /templates/create` | `whatsapp.manage` | Cria os que faltam e sincroniza: `{ items, created, failed }`. Auditoria `whatsapp.templates.create`. |
 | `POST /templates/sync` | `whatsapp.manage` | Lê os modelos da WABA (paginado). |
-| `GET /patients/:id` | `whatsapp.read` | `WhatsAppPatientStatus`: janela, consentimento, contato, motivos de bloqueio, modelos enviáveis. |
+| `GET /patients/:id` | `whatsapp.read` | `WhatsAppPatientStatus`: janela, consentimento, contato, motivos de bloqueio, modelos enviáveis e `inviteAvailable` (opcional): `true` só quando o convite pelo WhatsApp sairia agora — `inviteViaWhatsapp` ligado, conta ativa sem bloqueio, `jr_convite` aprovado, paciente com opt-in e ainda sem acesso ao app (sem senha e não ativa) e quem pergunta tem `patients.invite` + `whatsapp.templates.send`. |
 | `GET /patients/:id/consents` | `whatsapp.read` | Histórico; auditoria `whatsapp.consent.view`. |
 | `POST /patients/:id/consent` | `whatsapp.consent.manage` | `{ action, method, note }`. Auditoria `whatsapp.consent.record`/`revoke`. |
 | `POST /patients/:id/templates/send` | `whatsapp.templates.send` | `{ key, params: { appointmentId? } }` → `202 { chatMessageId, status: 'queued' }`. Auditoria `whatsapp.template.send`. |

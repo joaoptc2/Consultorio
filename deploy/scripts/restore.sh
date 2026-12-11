@@ -67,7 +67,7 @@ if [ -n "$ST_FILE" ]; then
   first_entry="$(tar -tzf "$ST_FILE" 2>/dev/null | head -n 1 || true)"
   [[ "$first_entry" =~ ^(\./)?storage(/|$) ]] \
     || die "O arquivo não parece um backup do storage gerado pelo backup.sh (esperado: pasta 'storage/')."
-  image_exists jornada-app:latest || die "Imagem jornada-app:latest não encontrada. Rode ./deploy/scripts/deploy.sh uma vez antes."
+  image_exists "$(app_image)" || die "Imagem $(app_image) não encontrada. Rode ./deploy/scripts/deploy.sh uma vez antes."
 fi
 
 # --- Confirmation -------------------------------------------------------------

@@ -54,7 +54,10 @@ Em **Clínicas → Nova clínica**, informe:
 | Nome | `Fadel Serviços Médicos Ltda` | Nome **cadastral/interno**: aparece só no painel da plataforma, na lista de clínicas e em logs. Pacientes e equipe veem o **nome da marca** (seção 5.1), nunca este nome. Ao criar, a marca começa igual a este nome — ajuste em **Aparência** se a razão social for diferente do nome comercial. |
 | Identificador (*slug*) | `fadel` | Letras minúsculas, números e hífen. É **permanente** (usado internamente e em logs). |
 | Fuso horário | `America/Sao_Paulo` | Usado para “hoje”, contagem de dias até a cirurgia, lembretes e agenda. Clínicas no Norte/Nordeste podem precisar de outro fuso (ex.: `America/Manaus`, `America/Fortaleza`). |
-| Status | Ativa | “Suspensa” bloqueia o acesso de equipe e pacientes sem apagar dados. |
+| Domínio principal | `app.suaclinica.com.br` | Opcional aqui (dá para cadastrar depois, seção 4), mas **obrigatório para convidar o administrador** já na criação: o link do convite usa esse domínio. |
+| Módulos | Jornada, Agenda… | Os módulos ligados desde o início (mudam depois na aba Módulos, seção 7). |
+| Convidar o administrador da clínica | Nome e e-mail do gestor | Vem marcado. Ao criar, aparece o **link do convite** para copiar (sem SMTP, o convite não sai por e-mail). |
+| Status | Ativa | “Suspensa” bloqueia o acesso de equipe e pacientes sem apagar dados (no detalhe da clínica). |
 
 Ao criar, a clínica recebe o **tema padrão** (visual neutro do protótipo) e os módulos que você
 escolher. Em seguida:
@@ -62,7 +65,7 @@ escolher. Em seguida:
 1. **Domínio** (seção 4);
 2. **Aparência**, logo e ícone (seções 5 e 6);
 3. **Módulos** e suas configurações (seção 7);
-4. **Administrador da clínica**: cadastre o e-mail do gestor da clínica — o sistema gera um
+4. **Administrador da clínica** (se não convidou ao criar): cadastre o e-mail do gestor da clínica — o sistema gera um
    **link de convite** (válido por 7 dias), que pode ser enviado pelo WhatsApp ou, se o SMTP estiver
    configurado, por e-mail. Ele define a senha e, a partir daí, cadastra a própria equipe e os
    pacientes em `/painel`.
@@ -143,7 +146,7 @@ equipe enquanto você altera. Ao salvar, a mudança vale imediatamente para todo
 |---|---|---|
 | Nome da marca | `Fadel Clinic` | Tudo o que o paciente vê: título da página, app instalado, e-mails, notificações e push, mensagens do chat (“Equipe Fadel Clinic”), lembretes e convites de agenda (.ics). |
 | Nome curto | `Fadel` | Espaços pequenos. |
-| Wordmark → texto | `FADEL CLINIC` | Logotipo em texto no topo do app e na barra lateral do painel (usado quando não há logo). |
+| Wordmark → texto | `FADEL CLINIC` | Logotipo em texto no topo do app e na barra lateral do painel (usado quando não há logo). Curto fica melhor: na barra lateral cabem ~12 caracteres por linha com o espaçamento padrão; um texto maior quebra em até 2 linhas e o resto vira “…”. |
 | Wordmark → espaçamento | `0.32em` | Espaço entre letras (`em`, `rem` ou `px`). |
 | Wordmark → peso | `600` | Espessura da fonte (100–900). |
 | Wordmark → maiúsculas | sim | Força caixa alta. |
@@ -184,6 +187,13 @@ Dicas de acessibilidade (contraste AA):
   `primaryFg` sobre `primary`, `accentFg` sobre `accent`, `sidebarFg` sobre `sidebarBg`);
 - confira em <https://webaim.org/resources/contrastchecker/>;
 - os pares `*Soft` são fundos claros: o texto sobre eles usa a cor forte correspondente.
+- **Texto pequeno colorido é ajustado sozinho.** O app deriva uma versão “tinta” de `accent`, `success`,
+  `warning`, `danger`, `info` e `textMuted`, só um pouco mais escura ou mais clara, até ficar legível
+  (≥ 4,5:1) sobre o fundo `*Soft` correspondente e sobre `surface`, `bg` e `surfaceMuted`. Isso vale
+  para etiquetas, avisos e legendas, com qualquer cor escolhida. Uma cor que já passa fica igual. As
+  cores fortes de fundo (botões, barras) não mudam.
+- O contador de não lidas (`accentFg` sobre `accent`) é texto curto em negrito e tem aviso a partir de 3:1.
+  O padrão do protótipo dá 4,46:1. Para chegar a 4,5:1, escureça um pouco o `accent`.
 
 ### 5.3 Tipografia
 
@@ -358,6 +368,13 @@ Envie ao paciente o link de convite (gerado no painel ao cadastrá-lo). Depois d
   de Início** → **Adicionar**. Depois, abra o app **pelo ícone** e toque em **Ativar
   notificações** (no iPhone, as notificações só funcionam com o app instalado, iOS 16.4 ou mais
   recente).
+- **iPhone com Chrome, Firefox ou Edge**: o botão **Compartilhar** fica na barra de endereço. Os passos são
+  os mesmos (iOS 16.4 ou mais recente).
+- **Link aberto dentro do Instagram, Facebook ou outro app**: esse navegador interno não instala.
+  Toque no menu **⋯** e escolha **Abrir no Safari** (ou no navegador). O app mostra esse passo antes dos
+  outros.
+- **Sem internet**: o app instalado abre e avisa que está sem conexão. Ele entra sozinho quando a
+  internet volta. Os dados de saúde não ficam guardados no aparelho.
 
 Mensagem pronta para enviar pelo WhatsApp (ajuste o nome da clínica):
 

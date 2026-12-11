@@ -108,7 +108,17 @@ export function ConsentDialog({ open, onOpenChange, patientId }: { open: boolean
   // App invite as an approved template (`jr_convite`). Whether the clinic turned it on, whether the
   // patient already has access and whether Meta approved the template is checked by the API, whose
   // 409 messages are shown as they come.
-  const canInvite = can('patients.invite') && can('whatsapp.templates.send') && optedIn && !revoking && !!status?.connected && !status.templateBlockedReason;
+  // Only `inviteAvailable === true` shows the block: the server applies the same checks as the
+  // invite route (patient already has access, `jr_convite` not approved, invites off…). API and web
+  // ship in the same image, so an absent field means "not available" (DTO contract, PA1).
+  const canInvite =
+    can('patients.invite') &&
+    can('whatsapp.templates.send') &&
+    optedIn &&
+    !revoking &&
+    !!status?.connected &&
+    !status.templateBlockedReason &&
+    status.inviteAvailable === true;
 
   const sendInvite = async () => {
     try {

@@ -41,8 +41,9 @@ check_env() {
     *seudominio*|*example.com*) problems+=("PLATFORM_HOST ainda está com o valor de exemplo ($value)") ;;
     *://*|*/*) problems+=("PLATFORM_HOST deve ser só o domínio, sem https:// e sem barras ($value)") ;;
   esac
-  case "$(env_get ACME_EMAIL)" in
-    *seudominio*|*example.com*) problems+=("ACME_EMAIL ainda está com o valor de exemplo") ;;
+  value="$(env_get ACME_EMAIL)"
+  case "${value,,}" in
+    *seudominio*|*example.com*|*@exemplo.com*) problems+=("ACME_EMAIL ainda está com o e-mail de exemplo ($value): use o seu") ;;
   esac
 
   value="$(env_get JWT_SECRET)"

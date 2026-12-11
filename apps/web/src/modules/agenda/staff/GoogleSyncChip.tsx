@@ -15,9 +15,9 @@ import { useGoogleStatus } from '../hooks/queries';
 import { GoogleSection } from '../settings/GoogleSection';
 
 const chipTones: Record<Exclude<AgendaGoogleOverall, 'not_configured'>, string> = {
-  synced: 'bg-success-soft text-success',
-  syncing: 'bg-info-soft text-info',
-  error: 'bg-danger-soft text-danger',
+  synced: 'bg-success-soft text-success-ink',
+  syncing: 'bg-info-soft text-info-ink',
+  error: 'bg-danger-soft text-danger-ink',
   not_connected: 'border-[1.5px] border-border bg-surface text-text',
 };
 

@@ -230,7 +230,8 @@ describe('platform settings panel', () => {
     const view = renderWa(<WhatsAppPlatformSettingsPanel tenantId="t" settings={{}} onChange={() => {}} state={{ connected: true, displayPhone: '+55 11 4000-1234' }} />, {
       role: 'admin',
     });
-    expect(await screen.findByText('A clínica envia e recebe pelo número +55 11 4000-1234.')).toBeInTheDocument();
+    // PW8: same format as patient numbers (Meta sends “+55 11 4000-1234”).
+    expect(await screen.findByText('A clínica envia e recebe pelo número +55 (11) 4000-1234.')).toBeInTheDocument();
     expect(screen.getByText('Enviar as respostas da equipe pelo WhatsApp')).toBeInTheDocument();
     view.unmount();
     renderWa(<WhatsAppPlatformSettingsPanel tenantId="t" settings={{}} onChange={() => {}} state={null} />, { role: 'admin' });

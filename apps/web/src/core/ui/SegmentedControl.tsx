@@ -59,7 +59,8 @@ export function SegmentedControl<V extends string>({
             onClick={() => onChange(option.value)}
             onKeyDown={(e) => onKeyDown(e, index)}
             className={cn(
-              'flex flex-1 items-center justify-center gap-1.5 rounded-control px-3 font-semibold transition-colors duration-150',
+              // Tighter padding on phones: four labels (e.g. “Desativados”) fit 375px without scrolling.
+              'flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-control px-2 font-semibold transition-colors duration-150 sm:px-3',
               size === 'lg' ? 'h-11 text-[0.9375rem]' : 'h-9 text-sm',
               selected ? 'bg-primary text-primary-fg shadow-sm' : 'text-text-muted hover:text-text',
             )}

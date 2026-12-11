@@ -57,7 +57,7 @@ export function OfflineBanner({ className }: { className?: string }) {
     <div
       role="status"
       data-testid="offline-banner"
-      className={cn('z-40 flex items-start justify-center gap-2 bg-warning-soft px-4 py-2.5 text-[0.8125rem] font-semibold leading-snug text-warning', className)}
+      className={cn('z-40 flex items-start justify-center gap-2 bg-warning-soft px-4 py-2.5 text-[0.8125rem] font-semibold leading-snug text-warning-ink', className)}
     >
       <WifiOff className="mt-px size-4 shrink-0" aria-hidden="true" />
       <span>{t(pending ? 'pwa.offlinePending' : 'pwa.offline')}</span>

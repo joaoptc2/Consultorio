@@ -25,6 +25,7 @@ export type { SegmentedControlProps, SegmentedOption } from './SegmentedControl'
 export { SettingsRow } from './SettingsRow';
 export type { SettingsRowProps } from './SettingsRow';
 export { Sheet } from './Sheet';
+export { useReturnFocus } from './useReturnFocus';
 export type { SheetProps, SheetSide } from './Sheet';
 export { Tabs, TabsContent, TabsList, TabsTrigger } from './Tabs';
 export { ToastProvider, showToast, useToast } from './Toast';

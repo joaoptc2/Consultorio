@@ -26,7 +26,8 @@ describe('useGoogleCallbackNotice (SEC-9: the browser that started the flow fini
     });
     await waitFor(() => expect(screen.getByTestId('result')).toHaveTextContent('connected'));
     expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/google/finish'))?.body).toEqual({ code: 'c-1', state: 's-1' });
-    expect(screen.getByTestId('location')).toHaveTextContent(/^\/painel\/configuracoes\/agenda$/);
+    // setSearchParams navigates in a transition: under load the URL update can land after the result.
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/painel\/configuracoes\/agenda$/));
     expect(await screen.findByText('Conta Google conectada')).toBeInTheDocument();
   });
 

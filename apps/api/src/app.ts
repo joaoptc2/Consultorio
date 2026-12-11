@@ -77,6 +77,13 @@ export interface BuildAppOptions {
   socketRevalidateMs?: number;
 }
 
+/**
+ * Peers whose X-Forwarded-For/-Host/-Proto are honoured: loopback and private networks (Caddy in
+ * the Docker network). A public peer — port 3000 published by mistake — cannot choose its own IP
+ * (rate-limit keys, audit trail) or Host (tenant) with headers (docs/DECISIONS.md SC3).
+ */
+export const TRUSTED_PROXIES = 'loopback,linklocal,uniquelocal';
+
 /** Content-Security-Policy: self + Google Fonts; inline scripts only with the per-response nonce. */
 function cspDirectives() {
   return {
@@ -107,7 +114,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   const env = opts.env ?? loadEnv();
   const app = Fastify({
     logger: buildLoggerOptions(env, opts.logger),
-    trustProxy: true,
+    trustProxy: TRUSTED_PROXIES,
     bodyLimit: 1024 * 1024,
     routerOptions: { ignoreTrailingSlash: true, maxParamLength: 300 },
   });
@@ -269,9 +276,13 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     socketRealtime.startRevalidation(opts.socketRevalidateMs ?? 60_000, (ids) => core.auth.validSessionIds(ids));
   }
 
+  // Sockets are closed BEFORE the HTTP server stops: `server.close()` waits for every open
+  // connection, and an upgraded WebSocket never ends by itself (SIGTERM would hang until killed).
+  app.addHook('preClose', async () => {
+    if (socketRealtime) await socketRealtime.close();
+  });
   app.addHook('onClose', async () => {
     if (stopTenancySync) await stopTenancySync();
-    if (socketRealtime) await socketRealtime.close();
     if (ownsDb) await closeDb(db);
   });
 

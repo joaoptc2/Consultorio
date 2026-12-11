@@ -7,14 +7,14 @@ import { useTimezone } from '@/core/tenant';
 import { Badge, Button, Card, ErrorState, Notice, Skeleton, useToast } from '@/core/ui';
 import { useCreateTemplates, useSyncTemplates, useWhatsAppTemplates } from '../hooks/queries';
 import { META_LINKS } from '../lib/links';
-import { isKnownCategory, isKnownTemplateStatus, templateStatusTone } from '../lib/format';
+import { isKnownCategory, isKnownTemplateStatus, templateParamLabels, templateStatusTone } from '../lib/format';
 
 function TemplateRow({ template }: { template: WhatsAppTemplateDto }) {
   const t = useT();
   const tz = useTimezone();
   const status = isKnownTemplateStatus(template.status) ? t(`whatsapp.templates.status.${template.status}`) : template.status;
   const category = isKnownCategory(template.category) ? t(`whatsapp.templates.category.${template.category.toUpperCase()}`) : template.category;
-  const preview = fillWhatsAppTemplate(template.body, [], template.params);
+  const preview = fillWhatsAppTemplate(template.body, [], templateParamLabels(template.key, t, template.params));
   return (
     <li className="flex flex-col gap-2 border-t border-border py-4 first:border-t-0 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-center gap-2">
@@ -37,7 +37,7 @@ function TemplateRow({ template }: { template: WhatsAppTemplateDto }) {
         </div>
       ) : null}
       {template.rejectedReason ? (
-        <p className="text-[0.8125rem] font-medium text-danger">{t('whatsapp.templates.rejectedReason', { reason: template.rejectedReason })}</p>
+        <p className="text-[0.8125rem] font-medium text-danger-ink">{t('whatsapp.templates.rejectedReason', { reason: template.rejectedReason })}</p>
       ) : null}
       <p className="text-[0.75rem] text-text-muted">
         {[

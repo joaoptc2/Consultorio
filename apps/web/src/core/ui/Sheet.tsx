@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useT } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { useReturnFocus } from './useReturnFocus';
 
 export type SheetSide = 'auto' | 'bottom' | 'right' | 'left';
 
@@ -49,6 +50,8 @@ export function Sheet({
   widthClassName = 'md:max-w-md',
 }: SheetProps) {
   const t = useT();
+  // Opened by state (no Radix `Trigger`): give the focus back to the opener on close (as Dialog).
+  const returnFocus = useReturnFocus();
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
@@ -62,6 +65,7 @@ export function Sheet({
             className,
           )}
           {...(description ? {} : { 'aria-describedby': undefined })}
+          {...returnFocus}
         >
           {side === 'auto' || side === 'bottom' ? (
             <div className={cn('flex justify-center pt-2.5', side === 'auto' && 'md:hidden')} aria-hidden="true">

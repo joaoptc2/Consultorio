@@ -59,7 +59,7 @@ export function DeliveryTicks({ delivery, channelLabel }: { delivery: ChatMessag
     const reason = [detail, code ? t('chat.delivery.errorCode', { code }) : null].filter(Boolean).join(' ');
     const label = reason ? `${t('chat.delivery.failedLabel', vars)} ${t('chat.delivery.failedReason', { reason })}` : t('chat.delivery.failedLabel', vars);
     return (
-      <span className="inline-flex items-center gap-0.5 font-semibold text-danger" title={label} data-delivery="failed">
+      <span className="inline-flex items-center gap-0.5 font-semibold text-danger-ink" title={label} data-delivery="failed">
         <TriangleAlert className="size-3" aria-hidden="true" />
         <span aria-hidden="true">{t('chat.delivery.failed')}</span>
         <span className="sr-only">{label}</span>
@@ -83,7 +83,7 @@ export function DeliveryTicks({ delivery, channelLabel }: { delivery: ChatMessag
       aria-label={label}
       title={label}
       data-delivery={delivery.status}
-      className={cn('inline-flex items-center', delivery.status === 'read' ? 'text-info' : 'text-text-muted')}
+      className={cn('inline-flex items-center', delivery.status === 'read' ? 'text-info-ink' : 'text-text-muted')}
     >
       <Icon className="size-3.5" strokeWidth={2.25} aria-hidden="true" />
     </span>
@@ -114,7 +114,7 @@ function MessageMenu({ onDelete, visible }: { onDelete: () => void; visible: boo
         >
           <RadixMenu.Item
             onSelect={onDelete}
-            className="flex min-h-10 cursor-pointer select-none items-center gap-2.5 rounded-[min(0.6rem,var(--jr-radius-input))] px-3 text-sm font-medium text-danger outline-none data-[highlighted]:bg-surface-muted"
+            className="flex min-h-10 cursor-pointer select-none items-center gap-2.5 rounded-[min(0.6rem,var(--jr-radius-input))] px-3 text-sm font-medium text-danger-ink outline-none data-[highlighted]:bg-surface-muted"
           >
             <Trash2 className="size-4" aria-hidden="true" />
             {t('chat.message.delete')}
@@ -226,7 +226,7 @@ export const MessageRow = memo(function MessageRow({
       <p
         className={cn(
           'mt-1.5 flex items-center gap-1 px-1 text-[0.625rem] leading-tight',
-          failed ? 'font-semibold text-danger' : 'text-text-muted',
+          failed ? 'font-semibold text-danger-ink' : 'text-text-muted',
         )}
       >
         {isPending && !failed ? <Clock3 className="size-3" aria-hidden="true" /> : null}

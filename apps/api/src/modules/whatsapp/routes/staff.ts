@@ -1,4 +1,3 @@
-import { and, eq } from 'drizzle-orm';
 import {
   WHATSAPP_ERROR_CODES,
   WhatsAppConsentHistoryResponseSchema,
@@ -14,19 +13,17 @@ import {
   WhatsAppUnmatchedLinkResponseSchema,
   WhatsAppUnmatchedListQuerySchema,
   WhatsAppUnmatchedListResponseSchema,
-  hasPermission,
   toE164,
 } from '@jornada/shared';
 import { z } from 'zod';
 import { auditActor, auditPatientRead } from '../../../core/audit/index.js';
-import { users } from '../../../core/db/schema.js';
 import { AppError, Errors } from '../../../core/http/errors.js';
 import { requirePermission, requireStaff } from '../../../core/http/guards.js';
 import type { ZodFastifyInstance } from '../../../core/modules/types.js';
 import { consentHistory, consentTextOf, recordConsent } from '../consent.js';
 import type { WhatsAppWebhookJob } from '../inbound.js';
 import { type TemplateBuild, enqueueTemplate, resolveTemplate } from '../outbound.js';
-import { deliveryContext, loadPatient, patientStatus } from '../patients.js';
+import { canSendInvite, deliveryContext, hasAppAccess, loadPatient, patientStatus } from '../patients.js';
 import { WHATSAPP_JOBS, type WhatsAppRuntime, digits, isAccountUsable, loadAccount } from '../runtime.js';
 import { templateRow } from '../templates.js';
 import { ignoreUnmatched, linkUnmatched, listUnmatched, openUnmatchedCount, saveInboundMedia, unmatchedToDtos } from '../unmatched.js';
@@ -64,7 +61,7 @@ export async function registerStaffRoutes(app: ZodFastifyInstance, rt: WhatsAppR
 
   app.get('/patients/:id', { onRequest: read, schema: { params: IdParams, response: { 200: WhatsAppPatientStatusSchema } } }, async (request) => {
     await requirePatient(request.user.tenantId, request.params.id);
-    return patientStatus(rt, request.user.tenantId, request.params.id);
+    return patientStatus(rt, request.user.tenantId, request.params.id, { role: request.user.role });
   });
 
   app.get('/patients/:id/consents', { onRequest: read, schema: { params: IdParams, response: { 200: WhatsAppConsentHistoryResponseSchema } } }, async (request) => {
@@ -165,16 +162,11 @@ export async function registerStaffRoutes(app: ZodFastifyInstance, rt: WhatsAppR
   app.post('/patients/:id/invite', { onRequest: sendTemplates, schema: { params: IdParams, response: { 202: WhatsAppInviteResponseSchema } } }, async (request, reply) => {
     const tenantId = request.user.tenantId;
     const patientId = request.params.id;
-    if (!hasPermission(request.user.role, 'patients.invite')) throw Errors.forbidden();
+    if (!canSendInvite(request.user.role)) throw Errors.forbidden();
     await requirePatient(tenantId, patientId);
     const settings = await rt.ctx.modules.getSettings<{ inviteViaWhatsapp: boolean }>(tenantId, 'whatsapp');
     if (!settings.inviteViaWhatsapp) throw new AppError(409, WHATSAPP_ERROR_CODES.inviteDisabled, 'O envio de convites pelo WhatsApp está desligado nas configurações.');
-    const [user] = await rt.ctx.db
-      .select({ id: users.id, passwordHash: users.passwordHash, status: users.status })
-      .from(users)
-      .where(and(eq(users.tenantId, tenantId), eq(users.id, patientId)))
-      .limit(1);
-    if (user?.passwordHash || user?.status === 'active') throw new AppError(409, WHATSAPP_ERROR_CODES.patientActive, 'Este paciente já criou o acesso ao app.');
+    if (await hasAppAccess(rt, tenantId, patientId)) throw new AppError(409, WHATSAPP_ERROR_CODES.patientActive, 'Este paciente já criou o acesso ao app.');
     const d = await deliveryContext(rt, tenantId, patientId);
     if (d.templateBlocked) throw blockedError(d.templateBlocked);
     const row = await templateRow(rt, d.account!, 'jr_convite');

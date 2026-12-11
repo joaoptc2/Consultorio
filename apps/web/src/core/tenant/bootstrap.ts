@@ -22,6 +22,8 @@ export interface AppBootstrap {
   assets: BootstrapResponse['assets'];
   modules: BootstrapModule[];
   push: { publicKey: string | null };
+  /** Server upload limit in MB (`UPLOAD_MAX_MB`); absent → `DEFAULT_UPLOAD_MAX_MB`. */
+  uploads?: { maxMb: number };
 }
 
 export type BootFailureReason = 'tenant-not-found' | 'tenant-suspended' | 'network' | 'unknown';
@@ -72,6 +74,8 @@ export function normalizeBootstrap(raw: unknown): AppBootstrap | null {
     });
   }
   const pushRaw = (r.push && typeof r.push === 'object' ? r.push : {}) as Record<string, unknown>;
+  const uploadsRaw = (r.uploads && typeof r.uploads === 'object' ? r.uploads : {}) as Record<string, unknown>;
+  const maxMb = uploadsRaw.maxMb;
 
   return {
     tenant,
@@ -83,6 +87,7 @@ export function normalizeBootstrap(raw: unknown): AppBootstrap | null {
     },
     modules: platform ? [] : modules,
     push: { publicKey: platform ? null : str(pushRaw.publicKey) },
+    ...(typeof maxMb === 'number' && Number.isInteger(maxMb) && maxMb > 0 ? { uploads: { maxMb } } : {}),
   };
 }
 

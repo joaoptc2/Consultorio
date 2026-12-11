@@ -49,7 +49,7 @@ export function ChecklistCard({ account, templates }: { account: WhatsAppAccount
           const link = STEP_LINKS[step];
           return (
             <li key={step} className="flex items-start gap-3">
-              <Icon className={cn('mt-0.5 size-5 shrink-0', ok ? 'text-success' : 'text-text-muted')} aria-hidden="true" />
+              <Icon className={cn('mt-0.5 size-5 shrink-0', ok ? 'text-success-ink' : 'text-text-muted')} aria-hidden="true" />
               <div className="min-w-0 flex-1">
                 <p className="text-[0.9375rem] font-semibold leading-snug">
                   <span className="sr-only">{ok ? t('whatsapp.checklist.done') : t('whatsapp.checklist.todo')}: </span>

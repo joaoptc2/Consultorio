@@ -107,7 +107,7 @@ export function AppointmentDetailSheet({
             </section>
           ) : null}
           {appointment.rescheduleRequest && appointment.status === 'reschedule_requested' ? (
-            <section className="rounded-input bg-warning-soft px-4 py-3 text-warning">
+            <section className="rounded-input bg-warning-soft px-4 py-3 text-warning-ink">
               <p className="text-sm font-semibold">{t('agenda.patient.requestPending')}</p>
               <p className="mt-1 text-sm">{t('agenda.patient.requestMessage', { message: appointment.rescheduleRequest.message })}</p>
             </section>

@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { CHAT_PREVIEW_MAX_LENGTH, type ChatSenderType } from '@jornada/shared';
-import { tenants, users } from '../../core/db/schema.js';
-import { demoMarianaAnesthesiaOffset } from '../../core/demo/dates.js';
+import { notifications, tenants, users } from '../../core/db/schema.js';
+import { demoActivityShift, demoMarianaAnesthesiaOffset } from '../../core/demo/dates.js';
 import type { ModuleContext } from '../../core/modules/types.js';
 import { zonedParts, zonedTimeToUtc } from './hours.js';
 import { previewOf } from './labels.js';
@@ -134,9 +134,11 @@ function demoScript(opts: { examDate: string; julianaSurgeryWeekday: string }): 
 
 /**
  * Demo data: quick replies + the prototype conversations (Mariana, Carla, Juliana, Beatriz,
- * Fernanda) with wall-clock times relative to the seed day in the tenant time zone. A conversation
- * whose last message would be in the future (seed run early in the morning) is shifted back so it
- * ends two minutes ago. Messages are inserted directly (no notifications, jobs or realtime).
+ * Fernanda) with business-hours wall-clock times relative to the seed day in the tenant time zone.
+ * A conversation whose last message has not happened yet today (seed run at night or early in the
+ * morning) keeps its times on the previous day (`demoActivityShift`): nothing in the future, no
+ * messages at 03:00. Messages are inserted directly (no jobs or realtime); the patient bell of the
+ * unread team messages gets the message time.
  */
 export async function seedChatDemo(ctx: ModuleContext, tenant: { id: string; slug: string }): Promise<void> {
   const { db } = ctx;
@@ -194,13 +196,10 @@ export async function seedChatDemo(ctx: ModuleContext, tenant: { id: string; slu
   for (const conv of script) {
     const patient = byLocal.get(conv.patient);
     if (!patient || patient.role !== 'patient') continue;
-    let times = conv.messages.map((m) => at(m.day, m.time));
-    const latest = times[times.length - 1]!;
-    const limit = now.getTime() - 2 * 60_000;
-    if (latest.getTime() > limit) {
-      const shift = latest.getTime() - limit;
-      times = times.map((t) => new Date(t.getTime() - shift));
-    }
+    // Today when the conversation's last scripted time has passed, else the same times one day
+    // earlier (core/demo/dates.ts): business hours, never in the future, last message < 24 h ago.
+    const shift = demoActivityShift(now, tz, conv.messages[conv.messages.length - 1]!);
+    const times = conv.messages.map((m) => at(m.day + shift, m.time));
     const rows = conv.messages.map((m, i) => {
       const senderType: ChatSenderType = m.from === 'patient' ? 'patient' : 'staff';
       const sender = m.from === 'patient' ? patient : m.from === 'doctor' ? doctor : staffUser;
@@ -231,7 +230,7 @@ export async function seedChatDemo(ctx: ModuleContext, tenant: { id: string; slu
       for (let i = conv.patientReadUntil + 1; i < conv.messages.length; i++) {
         const m = conv.messages[i]!;
         if (m.from === 'patient') continue;
-        await ctx.notify.notify({
+        const sent = await ctx.notify.notify({
           tenantId: tenant.id,
           userIds: [patient.id],
           type: 'chat.message',
@@ -242,6 +241,14 @@ export async function seedChatDemo(ctx: ModuleContext, tenant: { id: string; slu
           data: { conversationId: conversation!.id, messageId: inserted[i]!.id },
           push: false,
         });
+        // The bell shows the moment of the message, not the moment the seed ran.
+        const ids = sent.notifications.map((n) => n.id);
+        if (ids.length > 0) {
+          await db
+            .update(notifications)
+            .set({ createdAt: times[i]! })
+            .where(and(eq(notifications.tenantId, tenant.id), inArray(notifications.id, ids)));
+        }
       }
     }
   }

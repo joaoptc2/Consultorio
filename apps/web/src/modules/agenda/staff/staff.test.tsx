@@ -188,6 +188,36 @@ describe('AgendaPage — week grid (prototype 6)', () => {
   });
 });
 
+describe('AgendaPage — detail layout by viewport (PW4)', () => {
+  let restore: () => void = () => undefined;
+  afterEach(() => restore());
+
+  it.each([1280, 1440])('at %ipx the detail opens as an overlay sheet and the grid keeps the full width', async (width) => {
+    restore = mockMatchMedia(width);
+    renderAgenda(<AgendaPage />, { path: `/painel/agenda?semana=2026-12-16&appointment=${IDS.apptSurgery}`, routes: pageRoutes() });
+    const sheet = await screen.findByRole('dialog', { name: 'Detalhes do agendamento' });
+    expect(await within(sheet).findByText('Qua 16/12 · 07:00–11:30')).toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: 'Detalhes do agendamento' })).toBeNull();
+  });
+
+  it('at 1920px the detail sits beside the grid', async () => {
+    restore = mockMatchMedia(1920);
+    renderAgenda(<AgendaPage />, { path: `/painel/agenda?semana=2026-12-16&appointment=${IDS.apptSurgery}`, routes: pageRoutes() });
+    const aside = await screen.findByRole('complementary', { name: 'Detalhes do agendamento' });
+    expect(await within(aside).findByText('Qua 16/12 · 07:00–11:30')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('gives day columns a minimum width and scrolls sideways instead of crushing them', async () => {
+    restore = mockMatchMedia(1024);
+    renderAgenda(<AgendaPage />, { path: '/painel/agenda?semana=2026-12-16', routes: pageRoutes() });
+    const region = await screen.findByRole('region', { name: /^Agenda da semana de/ });
+    expect(region.className).toMatch(/\boverflow-x-auto\b/);
+    const header = region.querySelector<HTMLElement>('[data-week-header]')!;
+    expect(header.style.gridTemplateColumns).toMatch(/minmax\(6\.5rem, 1fr\)/);
+  });
+});
+
 describe('AgendaPage — small screens', () => {
   let restore: () => void = () => undefined;
   beforeEach(() => {

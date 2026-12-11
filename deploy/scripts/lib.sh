@@ -6,7 +6,7 @@
 #
 # Provides: paths (DEPLOY_DIR, REPO_DIR, ENV_FILE, COMPOSE_FILE), logging
 # (log/ok/warn/die), env_get/env_has (read deploy/.env without executing it),
-# compose (docker compose bound to deploy/), and container helpers.
+# compose (docker compose bound to deploy/), app_image, and container helpers.
 
 if [ -n "${JORNADA_LIB_LOADED:-}" ]; then
   return 0
@@ -47,7 +47,7 @@ require_docker() {
 }
 
 require_env_file() {
-  [ -f "$ENV_FILE" ] || die "Arquivo $ENV_FILE não encontrado. Crie com: cp deploy/.env.example deploy/.env (e preencha)."
+  [ -f "$ENV_FILE" ] || die "Arquivo $ENV_FILE não encontrado. Crie com: ./deploy/scripts/init-env.sh --email voce@seudominio.com.br (ou cp deploy/.env.example deploy/.env e preencha)."
 }
 
 # env_get <KEY> — prints the value of KEY from deploy/.env (last occurrence
@@ -85,10 +85,23 @@ setting() {
   printf '%s' "${value:-$default}"
 }
 
-# docker compose bound to deploy/docker-compose.yml and deploy/.env,
-# whatever the current directory is.
+# docker compose bound to deploy/docker-compose.yml and deploy/.env, whatever
+# the current directory is. Like a plain "docker compose" run inside deploy/, it
+# also loads deploy/docker-compose.override.yml when that (untracked) file exists.
 compose() {
-  docker compose --project-directory "$DEPLOY_DIR" -f "$COMPOSE_FILE" "$@"
+  local files=(-f "$COMPOSE_FILE")
+  if [ -f "$DEPLOY_DIR/docker-compose.override.yml" ]; then
+    files+=(-f "$DEPLOY_DIR/docker-compose.override.yml")
+  fi
+  docker compose --project-directory "$DEPLOY_DIR" "${files[@]}" "$@"
+}
+
+# app_image — name of the application image (service "app" in the Compose file;
+# default jornada-app:latest, overridable with JORNADA_APP_IMAGE in deploy/.env).
+app_image() {
+  local image
+  image="$({ compose config --images app 2>/dev/null || true; } | head -n 1)"
+  printf '%s' "${image:-jornada-app:latest}"
 }
 
 # container_id <service> — id of the service container (empty if none).

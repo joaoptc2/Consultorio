@@ -1,10 +1,11 @@
 import { MODULE_CATALOG, type ModuleKey, type PlatformModuleDto, type TenantDetailDto } from '@jornada/shared';
 import { Blocks, ChevronDown, Link2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { type ComponentType, useMemo, useState } from 'react';
 import { errorMessage, isApiError } from '@/core/api';
 import { useT } from '@/core/i18n';
 import { cn } from '@/core/lib/cn';
 import { formatDateTime } from '@/core/lib/format';
+import type { PlatformSettingsPanelProps } from '@/core/modules';
 import { GenericSettingsForm, settingsErrorsFromDetails, stableStringify } from '@/core/settings';
 import { Badge, Button, Card, ConfirmDialog, EmptyState, ErrorState, Notice, Skeleton, Switch, useToast } from '@/core/ui';
 import { webModules } from '@/modules';
@@ -23,8 +24,12 @@ export function toggleLock(module: PlatformModuleDto, all: readonly PlatformModu
   return blocking.length > 0 ? { reason: 'dependents', modules: blocking } : null;
 }
 
-/** Module-provided settings panel (`platform.settingsPanel`) with its own draft + save. */
-function CustomSettingsPanel({
+/**
+ * Module-provided settings panel (`platform.settingsPanel`) with its own draft + save. A refused
+ * save shows inline: field errors go to the panel (`errors`, keyed by setting) and the API message
+ * stays under it as an alert until the draft changes.
+ */
+export function ModuleSettingsPanel({
   tenantId,
   module,
   Panel,
@@ -33,37 +38,56 @@ function CustomSettingsPanel({
 }: {
   tenantId: string;
   module: PlatformModuleDto;
-  Panel: NonNullable<NonNullable<(typeof webModules)[number]['platform']>['settingsPanel']>;
+  Panel: ComponentType<PlatformSettingsPanelProps>;
+  /** Saves the settings; rejects with the API error when refused. */
   onSave: (settings: Record<string, unknown>) => Promise<void>;
   saving: boolean;
 }) {
   const t = useT();
   const [draft, setDraft] = useState<unknown>(module.settings);
   const [synced, setSynced] = useState(module.settings);
+  const [failure, setFailure] = useState<{ message: string; fields: Record<string, string> } | null>(null);
   if (synced !== module.settings) {
     setSynced(module.settings);
     setDraft(module.settings);
   }
+  const keys = useMemo(() => [...new Set([...Object.keys(module.defaults), ...Object.keys(module.settings)])], [module.defaults, module.settings]);
   const dirty = stableStringify(draft) !== stableStringify(module.settings);
+  const change = (next: unknown) => {
+    setDraft(next);
+    setFailure(null);
+  };
+  const save = async () => {
+    setFailure(null);
+    try {
+      await onSave(draft && typeof draft === 'object' ? (draft as Record<string, unknown>) : {});
+    } catch (error) {
+      setFailure({
+        message: errorMessage(error, t('settings.modules.saveError')),
+        fields: isApiError(error) ? settingsErrorsFromDetails(error.details, keys, t('settings.modules.forbiddenField')) : {},
+      });
+    }
+  };
   return (
     <div className="flex flex-col gap-4">
-      <Panel tenantId={tenantId} settings={draft} onChange={setDraft} state={module.state ?? null} />
+      <Panel tenantId={tenantId} settings={draft} onChange={change} state={module.state ?? null} errors={failure?.fields} />
+      {failure ? (
+        <Notice tone="danger" title={t('settings.modules.saveError')}>
+          {failure.message}
+        </Notice>
+      ) : null}
       <div className="flex items-center justify-end gap-2">
         {dirty ? (
           <>
             <Badge tone="warning" size="sm" className="mr-auto">
               {t('settings.form.unsaved')}
             </Badge>
-            <Button variant="ghost" onClick={() => setDraft(module.settings)}>
+            <Button variant="ghost" onClick={() => change(module.settings)}>
               {t('settings.form.discard')}
             </Button>
           </>
         ) : null}
-        <Button
-          disabled={!dirty}
-          loading={saving}
-          onClick={() => void onSave(draft && typeof draft === 'object' ? (draft as Record<string, unknown>) : {})}
-        >
+        <Button disabled={!dirty} loading={saving} onClick={() => void save()}>
           {t('common.save')}
         </Button>
       </div>
@@ -163,7 +187,7 @@ function ModuleRow({ tenant, module, all }: { tenant: TenantDetailDto; module: P
         {showSettings ? (
           <div id={settingsId} className="border-t border-border p-5 sm:p-6">
             {Panel ? (
-              <CustomSettingsPanel tenantId={tenant.id} module={module} Panel={Panel} onSave={saveSettings} saving={update.isPending} />
+              <ModuleSettingsPanel tenantId={tenant.id} module={module} Panel={Panel} onSave={saveSettings} saving={update.isPending} />
             ) : (
               <GenericSettingsForm
                 moduleKey={module.key}

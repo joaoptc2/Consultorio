@@ -10,6 +10,7 @@ export const platformMessages = {
   // ------------------------------------------------------------------ tenants list
   'platform.tenants.description': 'Clínicas atendidas pela plataforma, com seus endereços, módulos e aparência.',
   'platform.tenants.search': 'Buscar por nome, identificador ou domínio',
+  'platform.tenants.searchPlaceholder': 'Nome, identificador ou domínio',
   'platform.tenants.statusFilter': 'Filtrar por situação',
   'platform.tenants.all': 'Todas',
   'platform.tenants.count.one': '{count} clínica',

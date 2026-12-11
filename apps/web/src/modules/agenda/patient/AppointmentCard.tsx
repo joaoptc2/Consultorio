@@ -93,7 +93,7 @@ export function AppointmentCard({ appointment, past, highlighted, confirming, on
       </button>
 
       {appointment.rescheduleRequest && appointment.status === 'reschedule_requested' ? (
-        <p className="mt-3 rounded-input bg-warning-soft px-3 py-2 text-[0.8125rem] leading-relaxed text-warning">{t('agenda.patient.requestPending')}</p>
+        <p className="mt-3 rounded-input bg-warning-soft px-3 py-2 text-[0.8125rem] leading-relaxed text-warning-ink">{t('agenda.patient.requestPending')}</p>
       ) : null}
 
       {showConfirm ? (

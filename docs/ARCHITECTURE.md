@@ -96,7 +96,7 @@ docs/ (ARCHITECTURE.md, DECISIONS.md, WHITELABEL.md, MODULES.md, GOOGLE-CALENDAR
 ### 4.1 Rotas
 | Prefixo | Auth | Conteúdo |
 |---|---|---|
-| `/api/health` | — | `{ ok: true }` |
+| `/api/health` | — | `{ ok: true }` depois de um `select 1` no banco; `503 SERVICE_UNAVAILABLE` sem banco (healthcheck do Docker e monitor externo; não gera linha de log) |
 | `/api/public/*` | — | bootstrap do tenant (`GET /api/public/bootstrap`) |
 | `/api/auth/*` | — / sessão | login, logout, refresh, me, convite, recuperação de senha |
 | `/api/me/*` | sessão | perfil próprio, troca de senha |
@@ -219,7 +219,33 @@ para …”.
 
 Auditoria (LGPD): registrar em `audit_logs` login, visualização de ficha de paciente, download de arquivo,
 alterações de equipe/aparência/módulos e ações sensíveis dos módulos. Logs do pino com `redact` para
-senha, tokens, cookies.
+senha, tokens, cookies. Erros passam pelo serializer `err` de `core/logging` (`serializeError`): tipo,
+mensagem e stack sem os parâmetros SQL que o drizzle põe na mensagem (`params: [REDACTED]`), e-mails mascarados
+(`m***@dominio`), só campos de uma lista permitida (`code`, `constraint_name`… — nunca `detail` do Postgres nem
+`config`/`response` de clientes HTTP) e a cadeia `cause` até 3 níveis. Corpos de requisição nunca são logados.
+
+Operação (`server.ts`, `config/startup.ts`, `core/lifecycle.ts`):
+- **Variáveis**: `loadEnv` junta todos os problemas e o servidor sai com uma mensagem por variável, em pt-BR, com
+  o comando que gera o valor e a dica de corrigir `deploy/.env` (sem stack). Em produção só `DATABASE_URL`,
+  `JWT_SECRET` e `APP_ENCRYPTION_KEY` são obrigatórios; `DATABASE_URL` com senha que quebra a URL, `PLATFORM_HOST`
+  com `https://`, `TLS_ASK_TOKEN` fora de `[A-Za-z0-9_-]`, `SMTP_URL` sem esquema e par VAPID incompleto são recusados.
+- **Na subida**: uma linha por integração opcional (e-mail, push, Google, WhatsApp) dizendo se está ativa e o que
+  falta, e avisos para `PLATFORM_HOST`/`TLS_ASK_TOKEN` vazios, `COOKIE_SECURE=false` e `DEFAULT_TENANT_SLUG`. Falhas
+  conhecidas (banco fora do ar, senha recusada, banco inexistente, porta ocupada, pasta sem permissão) viram uma
+  frase com o próximo passo; a senha da URL nunca aparece.
+- **Desligamento** (SIGTERM do `docker compose`, `stop_grace_period: 30s`): HTTP + Socket.IO (os sockets são
+  fechados no `preClose`, senão o `server.close()` esperaria cada WebSocket), depois os workers do pg-boss (até 10 s)
+  e o pool do banco; sai com 0, ou 1 em erro/estouro de 25 s.
+- **Migrações**: idempotentes e serializadas por advisory lock; sem a pasta de migrações do core (`meta/_journal.json`)
+  o `migrate` falha em vez de subir com o banco vazio.
+- **Proxy**: `trustProxy` só para pares de rede local/privada (`TRUSTED_PROXIES` em `app.ts`:
+  `loopback,linklocal,uniquelocal`). O Caddy, na rede interna do Docker, substitui o `X-Forwarded-*` do cliente;
+  um par público (porta 3000 publicada por engano) não forja IP nem `X-Forwarded-Host`/tenant (DECISIONS SC3).
+  IP real na auditoria e nos limites, `https` nos links, cookies `Secure` (`COOKIE_SECURE`, padrão em produção).
+- **Limites por usuário** nas rotas autenticadas (chave `<rota>|<id do usuário>`, IP só sem sessão:
+  `perUserRateLimit` de `core/http/rate-limit.ts` no envio de arquivo, troca de senha e inscrição de push; a
+  mesma chave no envio do chat e no pedido de remarcação): a equipe inteira de uma clínica costuma sair pelo
+  mesmo IP. Login por clínica + e-mail; links de convite/redefinição por IP.
 
 ### 5.1 Privacidade (LGPD) — `core/privacy/`
 - **Documentos**: termos de uso e política de privacidade por clínica, versionados (`tenant_documents`).
@@ -329,8 +355,10 @@ export interface WebModuleDefinition {
   i18n?: Record<string, string>;     // chaves "journey.*" etc. (pt-BR padrão)
 }
 // state = PlatformModuleDto.state: o publicState do módulo para aquele tenant (ex.: whatsapp { connected, displayPhone }), ou null
+// errors = erros de validação do último “Salvar” recusado pela API ({ "optOutKeywords": "…" }, chave = ajuste);
+// o painel mostra cada um no campo (junto com as próprias validações) — a aba Módulos mostra o aviso geral
 export interface PlatformSettingsPanelProps { tenantId: string; settings: unknown; onChange(v: unknown): void;
-  state?: Record<string, unknown> | null }
+  state?: Record<string, unknown> | null; errors?: Record<string, string> }
 ```
 `SlotName` (core) inclui: `'patient.summary'` (bloco de resumo clínico — fornecido por journey; usado no chat
 e na agenda), `'patient.actions'` (botões de ação — chat fornece “Abrir conversa”, agenda “Ver na agenda”/
@@ -428,6 +456,12 @@ radiusCard 22, radiusControl 999, wordmark “FADEL CLINIC” com `letterSpacing
   Raios também: `rounded-card`/`rounded-control`/`rounded-input` ou `rounded-[min(<px>,var(--jr-radius-*))]`
   (`rounded-full` só para círculos). Títulos usam `font-heading`, rótulos em caixa alta (`eyebrow`) `font-sans`.
   `cn()` usa `tailwind-merge` configurado com esses tokens: a classe passada por quem usa o componente vence.
+- **Tintas (texto pequeno colorido)**: `themeToCssVars` também emite `--jr-{accent,success,warning,danger,info}-ink`
+  e `--jr-text-muted-ink` (`themeInkColors`/`ensureContrast` em `@jornada/shared`): a cor do tom misturada em OKLab
+  com preto ou branco só o necessário para ≥ 4,5:1 sobre o `*Soft` do tom e sobre `surface`, `bg` e `surfaceMuted`
+  (a cor que já passa fica igual). Texto colorido usa `text-<tom>-ink` (`text-warning-ink` sobre `bg-warning-soft`),
+  nunca `text-<tom>`; `text-text-muted` já aponta para a tinta. Fundos sólidos (`bg-accent`, botões) seguem a cor
+  original. Um teste varre o código atrás de `text-<tom>` e confere AA em todos os modelos e em paletas arbitrárias.
 - `color-scheme` (controles nativos) e o estilo da barra de status do iOS seguem o tema (`themeColorScheme`).
 - Sem “flash” de marca: em produção a API serve o `index.html` substituindo `<!--tenant-head-->` por
   `<title>`, `<meta name="theme-color">`, `<meta name="color-scheme">`, `<meta name="apple-mobile-web-app-status-bar-style">`,
@@ -447,8 +481,13 @@ radiusCard 22, radiusControl 999, wordmark “FADEL CLINIC” com `letterSpacing
 - Service worker (`src/sw.ts`, injectManifest): precache do app shell (sem `index.html`, que é dinâmico),
   navegação `NetworkFirst` com fallback de cache, **nunca** cachear `/api/*` (dados de saúde), handlers de
   `push` e `notificationclick` (abre/foca a URL). No logout: mensagem ao SW para limpar caches.
-- Instalação: banner “Instalar app” (Android via `beforeinstallprompt`; iOS Safari com instrução
-  “Compartilhar → Adicionar à Tela de Início”, só fora do modo standalone, dispensável).
+- Instalação: banner “Instalar app” na Home da paciente e linha “Instalar app” em `/conta` (Android via
+  `beforeinstallprompt`; iOS com instrução “Compartilhar → Adicionar à Tela de Início”, só fora do modo
+  standalone, dispensável por 30 dias). No iOS, `iosBrowser()` ajusta os passos: Chrome/Firefox/Edge têm o botão
+  na barra de endereço; no navegador interno de apps (Instagram, Facebook, app do Google…) o primeiro passo é
+  “Abra esta página no Safari”, porque ali não há “Adicionar à Tela de Início”.
+- Atualização: `registerServiceWorker` (workbox-window) procura versão nova a cada hora e ao voltar para o app;
+  com um worker esperando, toast “Nova versão disponível — Atualizar” → `SKIP_WAITING` → recarrega.
 - Push: `web-push` com VAPID (`VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT`). No iOS (16.4+) só
   funciona com o app instalado e pedido de permissão por gesto do usuário — botão “Ativar notificações”.
   A assinatura fica ligada à sessão (`push_subscriptions.session_id`, cascata): o logout remove a assinatura do
@@ -456,6 +495,9 @@ radiusCard 22, radiusControl 999, wordmark “FADEL CLINIC” com `letterSpacing
   notificações em `/painel/notificacoes` (sino no menu lateral e na barra móvel).
 - Offline: faixa “sem conexão” nos layouts; telas sem dados em cache avisam que carregam quando a internet
   voltar (as consultas do TanStack retomam sozinhas) e a tela de erro de inicialização tenta de novo no evento `online`.
+  Abrir o app instalado sem internet carrega o shell do SW, mas a sessão (`/api/auth/me`) não pode ser conferida:
+  a tela “Não foi possível abrir o app” diz que o aparelho está sem conexão e confere de novo sozinha no evento
+  `online` (o `onlineManager` do TanStack começa “online” e não percebe a volta).
 
 ## 9. Tempo real
 Socket.IO no mesmo servidor (`/socket.io`). Handshake autenticado pelo cookie `jr_at` (e tenant pelo Host).
@@ -496,6 +538,13 @@ são de cada clínica, guardados criptografados no banco (modo manual).
   domínio `aurora.localhost`), só `journey` e `agenda` ligados (WhatsApp desligado) — demonstra white label e modularidade.
 - Platform admin `admin@plataforma.demo` / `demo1234`.
 - Cada módulo contribui com `seedDemo` reproduzindo os dados do protótipo.
+- Horários: datas futuras são relativas ao dia do seed; a atividade recente (mensagens, exames enviados e
+  revisados, tarefas concluídas, confirmações, pedido de remarcação, sinos) é ancorada em horário comercial no
+  fuso da clínica (`core/demo/dates.ts`: `demoActivityShift`, `demoLocalAt`, `demoRecentAt`, `demoNotFuture`).
+  Se o último horário roteirizado de hoje ainda não passou, a conversa inteira vai para o dia anterior; nada
+  fica no futuro.
+- CLI: `--reset` e `--domain <clínica>=<domínio>` (repetível, `parseDemoDomains`; o último domínio da clínica
+  é o principal). Em produção (FA5) a senha é aleatória e os domínios `*.localhost` não são cadastrados.
 
 ## 13. Interface (baseada no protótipo `docs/prototype/`)
 - **Paciente (mobile-first, max-w ~480px centralizado no desktop)**: cabeçalho com wordmark + sino de
@@ -506,5 +555,9 @@ são de cada clínica, guardados criptografados no banco (modo manual).
 - **Equipe (desktop-first, responsivo)**: sidebar escura com wordmark, itens com ícone e badge; conteúdo com
   data por extenso + saudação (“Bom dia, Ana”), busca de paciente e botão primário (“+ Novo agendamento”),
   cards KPI, tabelas limpas com badges de fase, painéis laterais de detalhe.
-- Acessibilidade: contraste AA, foco visível, `aria-label` em botões de ícone, alvos de toque ≥ 44px.
+- Acessibilidade: contraste AA (texto colorido com as tintas `text-<tom>-ink`, §7.2), foco visível, `aria-label` em
+  botões de ícone, alvos de toque ≥ 44px. `Dialog`, `Sheet` e o visualizador de imagem do chat devolvem o foco a quem
+  os abriu (`useReturnFocus`). Em telas de 375px: placeholders de busca com até 30 caracteres (o nome acessível do
+  campo traz a frase completa — teste `searchPlaceholders`); `Switch` com `descriptionFrom="sm"` esconde a descrição
+  no celular (continua no leitor de tela); a faixa de seções das configurações rola até a seção atual.
 - Estados vazios, de carregamento (skeleton) e de erro em toda tela.

@@ -11,6 +11,8 @@ import { phoneColumns } from '../../core/users/phone.js';
 import { auroraTheme, fadelTheme } from './demo-themes.js';
 
 export const DEMO_PASSWORD = 'demo1234';
+/** Platform operator created by the demo seed. */
+export const DEMO_PLATFORM_ADMIN_EMAIL = 'admin@plataforma.demo';
 
 interface DemoUser {
   email: string;
@@ -136,9 +138,16 @@ const DEMO_TENANTS: DemoTenant[] = [
   },
 ];
 
+export interface SeedResultAccount {
+  email: string;
+  role: 'admin' | 'doctor' | 'staff' | 'patient';
+  /** Staff job title ("Cirurgião plástico"); patients have none. */
+  jobTitle?: string;
+}
+
 export interface SeedResult {
   skipped: boolean;
-  tenants: { slug: string; id: string; domains: string[]; modules: ModuleKey[] }[];
+  tenants: { slug: string; name: string; id: string; domains: string[]; modules: ModuleKey[]; accounts: SeedResultAccount[] }[];
   /** Password of every demo account (the public `demo1234` outside production). */
   password: string;
 }
@@ -149,6 +158,37 @@ export interface SeedOptions {
   password?: string;
   /** Register the `*.localhost` demo domains (default true; false in production). */
   localDomains?: boolean;
+  /**
+   * Real domains per demo clinic (`--domain fadel=clinica.exemplo.com.br`), added after the local
+   * ones; the last domain of a clinic is its primary (links in invites and WhatsApp templates).
+   */
+  domains?: Record<string, string[]>;
+}
+
+/** Slugs of the demo clinics (targets of `--domain <slug>=<host>`). */
+export const DEMO_TENANT_SLUGS: readonly string[] = DEMO_TENANTS.map((t) => t.slug);
+
+const DOMAIN_RE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/**
+ * Parses `--domain <slug>=<host>` values (repeatable) of the seed CLI. Throws an Error with a pt-BR
+ * message for an unknown clinic, a malformed host (scheme, path, port) or a host given twice.
+ */
+export function parseDemoDomains(values: readonly string[]): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  const seen = new Set<string>();
+  for (const raw of values) {
+    const m = /^([a-z0-9-]+)=(.+)$/i.exec(raw.trim());
+    if (!m) throw new Error(`--domain "${raw}": use o formato <clínica>=<domínio>, ex.: fadel=clinica.seudominio.com.br`);
+    const slug = m[1]!.toLowerCase();
+    const host = m[2]!.trim().toLowerCase().replace(/\.$/, '');
+    if (!DEMO_TENANT_SLUGS.includes(slug)) throw new Error(`--domain "${raw}": clínica desconhecida "${slug}" (use ${DEMO_TENANT_SLUGS.join(' ou ')})`);
+    if (!DOMAIN_RE.test(host)) throw new Error(`--domain "${raw}": informe só o domínio, sem https://, porta ou barra (ex.: ${slug}.seudominio.com.br)`);
+    if (seen.has(host)) throw new Error(`--domain "${raw}": o domínio ${host} foi informado mais de uma vez`);
+    seen.add(host);
+    (out[slug] ??= []).push(host);
+  }
+  return out;
 }
 
 export interface SeedPolicy {
@@ -225,7 +265,7 @@ export async function seedDemoData(core: CoreContext, opts: SeedOptions = {}): P
       .insert(tenants)
       .values({ slug: t.slug, name: t.name, status: 'active', timezone: 'America/Sao_Paulo', theme: t.theme as Record<string, unknown> })
       .returning();
-    const domains = localDomains ? t.domains : [];
+    const domains = [...(localDomains ? t.domains : []), ...(opts.domains?.[t.slug] ?? [])];
     if (domains.length > 0) {
       await db.insert(tenantDomains).values(domains.map((domain, i) => ({ tenantId: tenant!.id, domain, isPrimary: i === domains.length - 1 })));
     }
@@ -270,10 +310,20 @@ export async function seedDemoData(core: CoreContext, opts: SeedOptions = {}): P
     const enabled = Object.entries(t.modules)
       .filter(([, m]) => m.enabled)
       .map(([k]) => k as ModuleKey);
-    result.tenants.push({ slug: t.slug, id: tenant!.id, domains, modules: enabled });
+    result.tenants.push({
+      slug: t.slug,
+      name: t.name,
+      id: tenant!.id,
+      domains,
+      modules: enabled,
+      accounts: [
+        ...t.staff.map((s): SeedResultAccount => ({ email: s.email, role: s.role, jobTitle: s.jobTitle })),
+        ...t.patients.map((p): SeedResultAccount => ({ email: p.email, role: 'patient' })),
+      ],
+    });
   }
 
-  await upsertPlatformAdmin(db, { email: 'admin@plataforma.demo', name: 'Operador da Plataforma', password });
+  await upsertPlatformAdmin(db, { email: DEMO_PLATFORM_ADMIN_EMAIL, name: 'Operador da Plataforma', password });
   core.tenants.invalidate();
   core.modules.invalidate();
 

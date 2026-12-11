@@ -49,6 +49,7 @@ export const coreMessages = {
   'boot.tenantSuspended.description': 'O acesso a esta clínica está suspenso no momento. Fale com a clínica para mais informações.',
   'boot.error.title': 'Não foi possível abrir o app',
   'boot.error.description': 'Verifique sua conexão com a internet e tente novamente.',
+  'boot.offline.description': 'Você está sem conexão. O app abre sozinho assim que a internet voltar.',
 
   // ------------------------------------------------------------------ validation
   'validation.required': 'Campo obrigatório',
@@ -203,6 +204,9 @@ export const coreMessages = {
   'install.ios.intro': 'Em poucos segundos o app fica na sua tela de início, como qualquer outro aplicativo.',
   'install.ios.step1': 'Toque no botão Compartilhar',
   'install.ios.step1Hint': 'Na barra do Safari (embaixo ou no topo da tela).',
+  'install.ios.step1HintOther': 'Na barra de endereço do navegador, no topo ou embaixo da tela.',
+  'install.ios.openInSafari': 'Abra esta página no Safari',
+  'install.ios.openInSafariHint': 'Toque no menu (⋯) deste aplicativo e escolha “Abrir no Safari” — aqui não dá para instalar.',
   'install.ios.step2': 'Escolha “Adicionar à Tela de Início”',
   'install.ios.step2Hint': 'Role a lista de opções se não encontrar.',
   'install.ios.step3': 'Toque em “Adicionar”',

@@ -1,6 +1,6 @@
 import { ArrowUpRight, Blocks, Building2, History, type LucideIcon, Puzzle, ShieldCheck, Users } from 'lucide-react';
-import { Suspense, useMemo } from 'react';
-import { NavLink, Outlet } from 'react-router';
+import { Suspense, useEffect, useMemo, useRef } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth } from '@/core/auth';
 import { useT } from '@/core/i18n';
 import { navLabel } from '@/core/layouts';
@@ -56,6 +56,20 @@ export function SettingsLayout() {
     ...(can('patients.privacy') ? [{ id: 'privacy', to: '/painel/configuracoes/privacidade', label: t('settings.section.privacy'), icon: ShieldCheck }] : []),
     { id: 'modules', to: '/painel/configuracoes/modulos', label: t('settings.section.modules'), icon: Blocks },
   ];
+  // Phones: the sections are a horizontal strip — keep the current one in view (e.g. “WhatsApp”,
+  // past the first three links, was off-screen on its own page).
+  const navRef = useRef<HTMLDivElement>(null);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const strip = navRef.current;
+    const active = strip?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!strip || !active) return;
+    const stripBox = strip.getBoundingClientRect();
+    const box = active.getBoundingClientRect();
+    if (box.left >= stripBox.left && box.right <= stripBox.right) return;
+    strip.scrollLeft += box.left - stripBox.left - (stripBox.width - box.width) / 2;
+  }, [pathname]);
+
   const moduleLinks: SectionLink[] = entries.map((entry) => ({
     id: entry.id,
     to: `/painel/configuracoes/${entry.path}`,
@@ -68,7 +82,10 @@ export function SettingsLayout() {
       <PageHeader eyebrow={t('staff.settings.eyebrow')} title={t('staff.settings.title')} />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
         <nav aria-label={t('settings.nav')} className="min-w-0 lg:sticky lg:top-8 lg:self-start">
-          <div className="scrollbar-none -mx-5 flex gap-1 overflow-x-auto px-5 lg:mx-0 lg:flex-col lg:overflow-visible lg:rounded-card lg:border lg:border-border lg:bg-surface lg:p-2">
+          <div
+            ref={navRef}
+            className="scrollbar-none -mx-5 flex gap-1 overflow-x-auto px-5 lg:mx-0 lg:flex-col lg:overflow-visible lg:rounded-card lg:border lg:border-border lg:bg-surface lg:p-2"
+          >
             {core.map((item) => (
               <SectionNavLink key={item.id} item={item} />
             ))}

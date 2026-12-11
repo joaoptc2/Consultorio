@@ -1,10 +1,11 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { file } from '../test/fixtures';
 import { renderJourney } from '../test/render';
 import { FilePreview } from './FileViews';
 import { MetaParts } from './MetaParts';
 import { PhaseBadge } from './PhaseBadge';
+import { UploadSheet } from './UploadSheet';
 
 vi.mock('@/core/realtime', () => ({ useSocketEvent: () => undefined }));
 
@@ -38,7 +39,7 @@ describe('PhaseBadge', () => {
     // Font size: the PhaseBadge one only (Badge's `text-xs`/`text-[0.6875rem]` are gone).
     expect(one(/^text-(xs|\[[\d.]+rem\])$/)).toEqual([density === 'regular' ? 'text-[0.8125rem]' : 'text-[0.6875rem]']);
     expect(classes).not.toContain('rounded-control');
-    expect(classes).toEqual(expect.arrayContaining(['bg-accent-soft', 'text-accent']));
+    expect(classes).toEqual(expect.arrayContaining(['bg-accent-soft', 'text-accent-ink']));
   });
 });
 
@@ -67,5 +68,36 @@ describe('FilePreview', () => {
     renderJourney(<FilePreview files={[file({ mime: 'image/jpeg', originalName: 'foto.jpg' })]} />);
     const img = await screen.findByAltText('Pré-visualização de foto.jpg');
     expect(img.tagName).toBe('IMG');
+  });
+});
+
+describe('UploadSheet — upload limit from the server', () => {
+  const sheet = (
+    <UploadSheet open onOpenChange={() => undefined} title="Enviar exame" purpose="journey.exam" maxFiles={5} onSubmit={async () => undefined} hideCamera />
+  );
+  const pick = (dialog: HTMLElement, sizeMb: number) => {
+    const input = dialog.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error('file input not found');
+    const big = new File([new Uint8Array(Math.round(sizeMb * 1024 * 1024))], 'exame.pdf', { type: 'application/pdf' });
+    fireEvent.change(input, { target: { files: [big] } });
+  };
+
+  it('checks files against the bootstrap uploads.maxMb (UPLOAD_MAX_MB), not the built-in 15 MB', async () => {
+    renderJourney(sheet, { uploadMaxMb: 40 });
+    const dialog = await screen.findByRole('dialog', { name: 'Enviar exame' });
+    expect(within(dialog).getByText(/até 40 MB cada/)).toBeInTheDocument();
+    pick(dialog, 20);
+    expect(await within(dialog).findByText('exame.pdf')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Maior que 40 MB')).toBeNull();
+    pick(dialog, 41);
+    expect(await within(dialog).findByText('Maior que 40 MB')).toBeInTheDocument();
+  });
+
+  it('falls back to the default limit when the bootstrap has no uploads field', async () => {
+    renderJourney(sheet);
+    const dialog = await screen.findByRole('dialog', { name: 'Enviar exame' });
+    expect(within(dialog).getByText(/até 15 MB cada/)).toBeInTheDocument();
+    pick(dialog, 16);
+    expect(await within(dialog).findByText('Maior que 15 MB')).toBeInTheDocument();
   });
 });

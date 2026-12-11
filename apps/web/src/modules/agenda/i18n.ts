@@ -175,7 +175,7 @@ export const agendaMessages: Record<string, string> = {
   'agenda.form.editTitle': 'Remarcar agendamento',
   'agenda.form.editDescription': 'Altere data, horário, profissional ou local. O paciente é avisado da mudança.',
   'agenda.form.patient': 'Paciente',
-  'agenda.form.patientSearch': 'Buscar paciente por nome, e-mail ou telefone',
+  'agenda.form.patientSearch': 'Nome, e-mail ou telefone',
   'agenda.form.patientChange': 'Trocar',
   'agenda.form.patientNone': 'Nenhum paciente encontrado.',
   'agenda.form.patientSearching': 'Buscando…',

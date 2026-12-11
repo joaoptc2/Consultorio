@@ -5,7 +5,7 @@ import { useT } from '@/core/i18n';
 import { useModuleSettings } from '@/core/modules';
 import { Button, Card } from '@/core/ui';
 import { useMyWhatsAppConsent } from '../hooks/queries';
-import { unbreakablePhone } from '../lib/format';
+import { clinicPhone, unbreakablePhone } from '../lib/format';
 import { ConsentText } from './AccountSection';
 import { dismissHomeCard, isHomeCardDismissed, useDecideConsent } from './consent';
 
@@ -36,7 +36,7 @@ export function HomeConsentCard() {
               {t('whatsapp.home.title')}
             </h2>
             <p className="mt-0.5 text-[0.8125rem] leading-relaxed text-text-muted">
-              {data.displayPhone ? t('whatsapp.home.descriptionFrom', { phone: unbreakablePhone(data.displayPhone) }) : t('whatsapp.home.description')}
+              {data.displayPhone ? t('whatsapp.home.descriptionFrom', { phone: unbreakablePhone(clinicPhone(data.displayPhone)) }) : t('whatsapp.home.description')}
             </p>
           </div>
         </div>

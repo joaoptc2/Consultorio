@@ -132,14 +132,14 @@ function PatientHomePreview({ theme, t, logoUrl }: { theme: ThemeConfig; t: Tran
         <div className="mt-[1em] rounded-card border border-border bg-surface p-[1em]">
           <div className="flex items-baseline justify-between">
             <p className="font-heading text-[0.9375em] font-bold">{t('platform.preview.todo')}</p>
-            <p className="text-[0.75em] font-semibold text-accent">{t('platform.preview.pending')}</p>
+            <p className="text-[0.75em] font-semibold text-accent-ink">{t('platform.preview.pending')}</p>
           </div>
           {[
             { icon: FileUp, title: 'platform.preview.task1', hint: 'platform.preview.task1Hint', action: 'platform.preview.send', primary: true },
             { icon: BookOpen, title: 'platform.preview.task2', hint: 'platform.preview.task2Hint', action: 'platform.preview.openAction', primary: false },
           ].map((task) => (
             <div key={task.title} className="mt-[0.85em] flex items-center gap-[0.75em]">
-              <span className="flex size-[2.5em] shrink-0 items-center justify-center rounded-[calc(var(--jr-radius-input)*0.9)] bg-accent-soft text-accent">
+              <span className="flex size-[2.5em] shrink-0 items-center justify-center rounded-[calc(var(--jr-radius-input)*0.9)] bg-accent-soft text-accent-ink">
                 <task.icon className="size-[1.1em]" aria-hidden="true" />
               </span>
               <span className="min-w-0 flex-1">
@@ -194,10 +194,10 @@ function StaffDashboardPreview({ theme, t, logoUrl }: { theme: ThemeConfig; t: T
     { label: 'platform.preview.kpi4', value: '5', hint: 'platform.preview.kpi4Hint' },
   ];
   const rows = [
-    { name: 'platform.preview.patient1', phase: 'platform.preview.phase1', tone: 'bg-accent-soft text-accent' },
-    { name: 'platform.preview.patient2', phase: 'platform.preview.phase2', tone: 'bg-success-soft text-success' },
+    { name: 'platform.preview.patient1', phase: 'platform.preview.phase1', tone: 'bg-accent-soft text-accent-ink' },
+    { name: 'platform.preview.patient2', phase: 'platform.preview.phase2', tone: 'bg-success-soft text-success-ink' },
     { name: 'platform.preview.patient3', phase: 'platform.preview.phase3', tone: 'bg-surface-muted text-text' },
-    { name: 'platform.preview.patient4', phase: 'platform.preview.phase4', tone: 'bg-info-soft text-info' },
+    { name: 'platform.preview.patient4', phase: 'platform.preview.phase4', tone: 'bg-info-soft text-info-ink' },
   ];
   const events = [
     { time: '07:00', title: 'platform.preview.event1', className: 'bg-event-surgery text-event-surgery-fg' },
@@ -250,7 +250,7 @@ function StaffDashboardPreview({ theme, t, logoUrl }: { theme: ThemeConfig; t: T
           {kpis.map((kpi) => (
             <div key={kpi.label} className="rounded-card border border-border bg-surface p-[1em]">
               <p className="truncate text-[0.75em] text-text-muted">{t(kpi.label)}</p>
-              <p className={cn('mt-[0.2em] text-[1.75em] font-bold leading-none', kpi.accent && 'text-accent')}>{kpi.value}</p>
+              <p className={cn('mt-[0.2em] text-[1.75em] font-bold leading-none', kpi.accent && 'text-accent-ink')}>{kpi.value}</p>
               <p className="mt-[0.5em] truncate text-[0.6875em] text-text-muted">{t(kpi.hint)}</p>
             </div>
           ))}

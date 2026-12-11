@@ -46,7 +46,7 @@ export function SectionLabel({
       className={cn(
         'eyebrow',
         tone === 'muted' && 'text-text-muted',
-        tone === 'accent' && 'text-accent',
+        tone === 'accent' && 'text-accent-ink',
         tone === 'inherit' && 'opacity-75',
         className,
       )}

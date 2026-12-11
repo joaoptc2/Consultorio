@@ -147,6 +147,32 @@ describe('chat.thread.banner (ThreadBanner)', () => {
     expect(screen.getByRole('button', { name: 'Enviar modelo' })).toBeInTheDocument();
   });
 
+  it('PW5: on small screens hints and consent stay behind a “details” toggle; the template action stays visible', async () => {
+    const expiresAt = new Date(Date.now() + 2 * 3_600_000).toISOString();
+    const conv = conversation();
+    renderWa(<ThreadBanner conversation={conv} patient={conv.patient} />, {
+      routes: { [`GET ${STATUS_PATH}`]: patientStatus({ window: { open: true, expiresAt }, freeTextBlockedReason: null }) },
+    });
+    await screen.findByText(/^Janela do WhatsApp aberta até/);
+    const toggle = screen.getByRole('button', { name: 'Ver detalhes do WhatsApp' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle.className).toMatch(/\bsm:hidden\b/);
+    const hint = screen.getByText(/Responder pelo WhatsApp/);
+    const chip = screen.getByText('WhatsApp autorizado');
+    // Collapsed on phones (hidden) but always shown from `sm` up: no information is lost.
+    expect(hint.className).toMatch(/(^|\s)hidden(\s|$)/);
+    expect(hint.className).toMatch(/\bsm:block\b/);
+    expect(chip.closest('[data-banner-details]')!.className).toMatch(/(^|\s)hidden(\s|$)/);
+    for (const id of toggle.getAttribute('aria-controls')!.split(' ')) expect(document.getElementById(id)).not.toBeNull();
+    expect(screen.getByRole('button', { name: /Enviar modelo/ }).className).not.toMatch(/(^|\s)hidden(\s|$)/);
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Ocultar detalhes do WhatsApp' })).toBe(toggle);
+    expect(hint.className).not.toMatch(/(^|\s)hidden(\s|$)/);
+    expect(chip.closest('[data-banner-details]')!.className).not.toMatch(/(^|\s)hidden(\s|$)/);
+  });
+
   it('refreshes when the patient writes on WhatsApp (whatsapp:contact)', async () => {
     let open = false;
     const conv = conversation();
@@ -224,7 +250,8 @@ describe('patient.header.badges / patient.actions (consent)', () => {
     const consent = { state: 'opted_in' as const, phoneE164: '+5511991110003', source: 'app' as const, updatedAt: '2026-12-01T13:00:00.000Z' };
     let attempt = 0;
     const routes = {
-      [`GET ${STATUS_PATH}`]: patientStatus(),
+      // The API says the invite can go out; the send itself may still be refused (shown as is).
+      [`GET ${STATUS_PATH}`]: patientStatus({ inviteAvailable: true }),
       [`GET ${STATUS_PATH}/consents`]: { consent, items: [] },
       [`POST ${STATUS_PATH}/invite`]: () => {
         attempt += 1;
@@ -250,6 +277,23 @@ describe('patient.header.badges / patient.actions (consent)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Enviar convite' }));
     expect(await screen.findByText('Convite enviado pelo WhatsApp')).toBeInTheDocument();
     expect(calls.filter((c) => c.method === 'POST' && c.path === `${STATUS_PATH}/invite`)).toHaveLength(2);
+  });
+
+  it('PW7: shows the invite block only when the server says inviteAvailable: true', async () => {
+    const consent = { state: 'opted_in' as const, phoneE164: '+5511991110003', source: 'app' as const, updatedAt: '2026-12-01T13:00:00.000Z' };
+    const permissions = [...STAFF_PERMISSIONS, 'patients.invite' as const];
+    const routesWith = (inviteAvailable: boolean | undefined) => ({
+      [`GET ${STATUS_PATH}`]: patientStatus(inviteAvailable === undefined ? {} : { inviteAvailable }),
+      [`GET ${STATUS_PATH}/consents`]: { consent, items: [] },
+    });
+    for (const [inviteAvailable, visible] of [[false, false], [true, true], [undefined, false]] as const) {
+      const view = renderWa(<ConsentAction patientId={IDS.patient} />, { routes: routesWith(inviteAvailable), permissions });
+      fireEvent.click(await screen.findByRole('button', { name: 'Consentimento WhatsApp' }));
+      const dialog = await screen.findByRole('dialog', { name: 'WhatsApp do paciente' });
+      await within(dialog).findByRole('button', { name: 'Revogar autorização' });
+      expect(within(dialog).queryByRole('button', { name: 'Enviar convite' }) !== null).toBe(visible);
+      view.unmount();
+    }
   });
 
   it('revokes an existing consent', async () => {

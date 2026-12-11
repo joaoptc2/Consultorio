@@ -44,6 +44,11 @@ export function initInstallCapture(): void {
   window.addEventListener('appinstalled', () => setState({ deferred: null, installed: true }));
 }
 
+/** Tests only: forget the captured prompt, the install and the dismiss memory (module state). */
+export function resetInstallStateForTests(): void {
+  setState({ deferred: null, installed: false, dismissedAt: null });
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);

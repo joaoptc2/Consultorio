@@ -12,7 +12,7 @@ export function ChannelTag({ channel, long = false, className }: { channel: Chat
       className={cn(
         'inline-flex shrink-0 items-center rounded-control px-2 text-[0.625rem] font-bold leading-none',
         long ? 'h-5' : 'h-[1.0625rem]',
-        key === 'whatsapp' ? 'bg-success-soft text-success' : 'bg-surface-muted text-text',
+        key === 'whatsapp' ? 'bg-success-soft text-success-ink' : 'bg-surface-muted text-text',
         className,
       )}
     >

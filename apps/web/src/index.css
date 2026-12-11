@@ -20,7 +20,8 @@
   --color-surface-muted: var(--jr-surface-muted);
   --color-border: var(--jr-border);
   --color-text: var(--jr-text);
-  --color-text-muted: var(--jr-text-muted);
+  /* Muted text resolves to its derived text-safe variant (AA over surface, bg and surface-muted). */
+  --color-text-muted: var(--jr-text-muted-ink, var(--jr-text-muted));
   --color-primary: var(--jr-primary);
   --color-primary-fg: var(--jr-primary-fg);
   --color-accent: var(--jr-accent);
@@ -34,6 +35,13 @@
   --color-danger-soft: var(--jr-danger-soft);
   --color-info: var(--jr-info);
   --color-info-soft: var(--jr-info-soft);
+  /* Text-safe tone colors (packages/shared INK_COLORS): use `text-<tone>-ink` for text and icons over
+     light surfaces; the raw tone stays for backgrounds, borders and dots. */
+  --color-accent-ink: var(--jr-accent-ink, var(--jr-accent));
+  --color-success-ink: var(--jr-success-ink, var(--jr-success));
+  --color-warning-ink: var(--jr-warning-ink, var(--jr-warning));
+  --color-danger-ink: var(--jr-danger-ink, var(--jr-danger));
+  --color-info-ink: var(--jr-info-ink, var(--jr-info));
   --color-sidebar-bg: var(--jr-sidebar-bg);
   --color-sidebar-fg: var(--jr-sidebar-fg);
   --color-sidebar-muted: var(--jr-sidebar-muted);
@@ -60,6 +68,23 @@
   text-transform: var(--jr-wordmark-transform);
   line-height: 1;
   white-space: nowrap;
+}
+
+/* Wordmark in a narrow slot (BrandLogo: staff sidebar, top bars, patient header): a long clinic
+   name wraps to at most 2 lines instead of running under the bell. Compound selector so it wins
+   over `wordmark` and `inline-block` whatever their order in the generated CSS. */
+@layer utilities {
+  .wordmark.wordmark-fit {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
 }
 
 /* Eyebrow role: caps, letter-spaced label (“PROCEDIMENTO”, “PRÓXIMOS COMPROMISSOS”). Always the

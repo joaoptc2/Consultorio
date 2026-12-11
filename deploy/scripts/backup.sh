@@ -99,10 +99,10 @@ if [ "$DB_ONLY" -eq 0 ]; then
   tar_cmd='tar -czf - -C /data storage; rc=$?; [ "$rc" -le 1 ] || exit "$rc"'
   if service_running app; then
     compose exec -T app sh -c "$tar_cmd" > "$TMP_ST"
-  elif image_exists jornada-app:latest; then
+  elif image_exists "$(app_image)"; then
     compose run --rm --no-deps -T --entrypoint sh app -c "$tar_cmd" > "$TMP_ST"
   else
-    die "Serviço 'app' parado e imagem jornada-app:latest inexistente; não há como ler o volume storage. Use --db-only."
+    die "Serviço 'app' parado e imagem $(app_image) inexistente; não há como ler o volume storage. Use --db-only."
   fi
   tar -tzf "$TMP_ST" >/dev/null || die "Arquivo de storage corrompido."
   mv "$TMP_ST" "$ST_FILE"

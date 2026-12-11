@@ -1,5 +1,6 @@
 import type { FastifyBaseLogger } from 'fastify';
 import nodemailer, { type Transporter } from 'nodemailer';
+import { maskEmail } from '../logging/index.js';
 
 export interface MailMessage {
   to: string;
@@ -46,7 +47,7 @@ export class SmtpMailer implements Mailer {
       ...(message.html ? { html: message.html } : {}),
       ...(message.replyTo ? { replyTo: message.replyTo } : {}),
     });
-    this.logger.info({ to: message.to, subject: message.subject }, 'mail sent');
+    this.logger.info({ to: maskEmail(message.to), subject: message.subject }, 'mail sent');
   }
 }
 
@@ -55,7 +56,7 @@ export class LogMailer implements Mailer {
   readonly enabled = false;
   constructor(private readonly logger: FastifyBaseLogger) {}
   async send(message: MailMessage): Promise<void> {
-    this.logger.info({ to: message.to, subject: message.subject }, 'mail not sent (SMTP_URL not configured)');
+    this.logger.info({ to: maskEmail(message.to), subject: message.subject }, 'mail not sent (SMTP_URL not configured)');
   }
 }
 

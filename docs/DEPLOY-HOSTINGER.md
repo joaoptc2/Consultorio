@@ -17,10 +17,99 @@ Você vai precisar de:
 - uma conta na Hostinger e um **domínio** (pode ser registrado na própria Hostinger ou em outro
   lugar, como o Registro.br);
 - um computador com terminal (Windows: *PowerShell*; macOS: *Terminal*; Linux: qualquer terminal);
-- acesso ao repositório do projeto (GitHub ou similar).
+- o repositório do projeto: <https://github.com/joaoptc2/Consultorio> (público), clonado no servidor
+  em `~/jornada`.
+
+Só quer **testar num VPS**, sem domínio? Comece pelo [Teste rápido na VPS](#teste-rápido-na-vps).
+
+## Teste rápido na VPS
+
+Do VPS zerado até as duas clínicas de demonstração no ar com HTTPS, **sem domínio próprio** e sem
+mexer em DNS: cerca de 15 minutos. Use um servidor sem dados reais.
+
+1. **No hPanel:** VPS com **Ubuntu 24.04** (o puro ou o template *Ubuntu 24.04 with Docker*),
+   sua chave SSH cadastrada (seção [Acesso SSH](#acesso-ssh)). Anote o IP (ex.: `203.0.113.10`).
+   Se o **firewall do hPanel** (*VPS → Firewall*) estiver ativo, libere **TCP 22, 80, 443** e
+   **UDP 443**; sem regras liberando essas portas, nada chega ao servidor.
+2. **No servidor, como root** (3 a 5 minutos):
+   ```bash
+   ssh root@203.0.113.10
+   curl -fsSL https://raw.githubusercontent.com/joaoptc2/Consultorio/main/deploy/scripts/install-server.sh -o install-server.sh
+   bash install-server.sh
+   exit
+   ```
+3. **Como `deploy`** (o usuário criado pelo script; sem chave SSH, entre como root e use
+   `su - deploy`):
+   ```bash
+   ssh deploy@203.0.113.10
+   git clone https://github.com/joaoptc2/Consultorio.git ~/jornada && cd ~/jornada
+   ./deploy/scripts/init-env.sh --email voce@seudominio.com.br   # troque pelo SEU e-mail
+   ./deploy/scripts/deploy.sh
+   ./deploy/scripts/demo-data.sh
+   ```
+   - `init-env.sh` cria o `deploy/.env` com todos os segredos (e as chaves de push) e, sem
+     domínio, define o painel em `painel.203-0-113-10.sslip.io` (o IP do servidor, com hífens).
+     O e-mail é o do Let's Encrypt (avisos sobre os certificados); o de exemplo é recusado.
+   - `deploy.sh` constrói a imagem e sobe tudo (o primeiro build leva de 1 a 5 minutos,
+     conforme o plano).
+   - `demo-data.sh` cria as clínicas **Fadel** e **Aurora** já ligadas a
+     `fadel.203-0-113-10.sslip.io` e `aurora.203-0-113-10.sslip.io`, e confere que o Caddy vai
+     emitir o certificado de cada uma. No final aparecem as contas de cada clínica (equipe, com o
+     papel de cada uma, e pacientes) e a **senha de todas elas**, uma única vez: anote. Perdeu a
+     senha? `./deploy/scripts/demo-data.sh --reset` apaga os dados de demonstração e os recria
+     com uma senha nova.
+4. **Abra no navegador** (troque pelo seu IP):
+
+   | Endereço | Conta |
+   |---|---|
+   | `https://painel.203-0-113-10.sslip.io/plataforma` | `admin@plataforma.demo` (operador da plataforma) |
+   | `https://fadel.203-0-113-10.sslip.io/painel` | `admin@fadel.demo` (administração) ou `ana@fadel.demo` (atendimento) |
+   | `https://fadel.203-0-113-10.sslip.io` | `mariana@fadel.demo` (paciente; as outras estão na lista do script) |
+   | `https://aurora.203-0-113-10.sslip.io` | `admin@aurora.demo` em `/painel`, `luisa@aurora.demo` (paciente) |
+
+   A tela de login é a mesma para equipe e pacientes: cada conta abre a sua área.
+
+   O certificado de cada endereço é emitido no **primeiro acesso** (alguns segundos a mais).
+
+**Como o sslip.io funciona e cuidados.** O [sslip.io](https://sslip.io) é um DNS público e
+gratuito que responde com o IP escrito no próprio nome: `qualquer-coisa.203-0-113-10.sslip.io`
+aponta para `203.0.113.10`. Por isso os certificados são reais (Let's Encrypt) e cada clínica tem
+o próprio endereço, como em produção. Mas:
+
+- **É para teste.** O sslip.io é um serviço de terceiros (se sair do ar, os endereços param de
+  funcionar) e o endereço revela o IP do servidor. Pacientes reais: use um domínio próprio.
+- **Limite de certificados compartilhado.** O Let's Encrypt emite no máximo 50 certificados por
+  semana por *domínio registrado*, contado pela Public Suffix List. O `sslip.io` não está nessa
+  lista: para o Let's Encrypt, todos os usuários do sslip.io no mundo dividem a mesma cota (o
+  sslip.io agradece ao Let's Encrypt por ter aumentado esse limite várias vezes, mas ele pode
+  esgotar). Se esgotar, o Caddy tenta sozinho a **ZeroSSL**, a segunda autoridade já configurada;
+  nos logs (`./deploy/scripts/logs.sh caddy`) aparece `rateLimited`/`too many certificates` antes
+  da troca. Se nenhuma emitir, aguarde algumas horas ou use um domínio próprio.
+- **Nunca apague o volume `caddy_data`**: ele guarda os certificados já emitidos; emitir de novo
+  gasta a cota (são no máximo 5 certificados por semana para o mesmo nome exato).
+- Quer um domínio de verdade nas clínicas de demonstração? Com um registro DNS curinga
+  `*.seudominio.com.br` (tipo `A`) apontando para o VPS:
+  `./deploy/scripts/demo-data.sh --reset --base seudominio.com.br` (clínicas em
+  `fadel.seudominio.com.br` e `aurora.seudominio.com.br`), ou cadastre domínios um a um em
+  *Plataforma → Clínicas → (clínica) → Domínios*.
+
+**Do teste para um domínio próprio** (ex.: `painel.seudominio.com.br`, DNS na Hostinger):
+
+1. *hPanel → Domínios → (domínio) → DNS / Servidores de nomes → Gerenciar registros DNS*: registro
+   `A`, nome `painel`, apontando para o IP do VPS (detalhes em [DNS na Hostinger](#dns-na-hostinger)).
+   Confira com `dig +short painel.seudominio.com.br`.
+2. No servidor: `./deploy/scripts/init-env.sh --host painel.seudominio.com.br` e
+   `./deploy/scripts/deploy.sh --no-pull`. Os segredos e os dados não mudam. O painel passa para o
+   endereço novo e o antigo (`painel.<IP>.sslip.io`) deixa de responder; as clínicas continuam nos
+   domínios que já têm até você trocá-los.
+3. Domínios das clínicas: cadastre-os no painel e crie os registros DNS (seção
+   [Primeira clínica e o domínio dela](#primeira-clínica-e-o-domínio-dela)).
+
+---
 
 ## Sumário
 
+0. [Teste rápido na VPS](#teste-rápido-na-vps)
 1. [Escolher o plano do VPS](#escolher-o-plano-do-vps)
 2. [Instalar o sistema operacional](#instalar-o-sistema-operacional)
 3. [Acesso SSH](#acesso-ssh)
@@ -51,17 +140,21 @@ site):
 
 | Plano | vCPU | RAM | Disco NVMe | Indicado para |
 |---|---|---|---|---|
-| KVM 1 | 1 | 4 GB | 50 GB | Testes ou **uma** clínica pequena. |
+| KVM 1 | 1 | 4 GB | 50 GB | Testes ou poucas clínicas pequenas. |
 | **KVM 2** | 2 | 8 GB | 100 GB | **Recomendado.** Várias clínicas com folga. |
 | KVM 4 | 4 | 16 GB | 200 GB | Muitas clínicas ou alto volume de uploads. |
 | KVM 8 | 8 | 32 GB | 400 GB | Grande escala. |
 
 **Por que o KVM 2?**
 
-- o **build** da aplicação (TypeScript + Vite) acontece no próprio servidor e usa 2–3 GB de RAM
-  por alguns minutos — com 8 GB isso não afeta o sistema no ar;
-- o servidor roda **Postgres + Node + Caddy** ao mesmo tempo, além dos jobs (lembretes,
+- o **build** da imagem (TypeScript + Vite) acontece no próprio servidor. Medido: pico de ~0,7 GB
+  de memória por etapa (falha com menos de ~800 MB livres) e cerca de 1 minuto em 4 vCPUs —
+  alguns minutos em 1 vCPU. Com 8 GB, o build não disputa memória com o sistema no ar;
+- no ar, **Postgres + Node + Caddy** usam ~0,2 GB parados (app ~80 MB, Postgres ~90 MB, Caddy
+  ~15 MB) e crescem com o uso: conexões, cache do Postgres, uploads, jobs (lembretes,
   sincronização do Google Agenda);
+- o **KVM 1** (4 GB) roda tudo com folga para testes; o `install-server.sh` cria 2 GB de swap em
+  servidores com menos de 6 GB de RAM, margem para um build com o sistema no ar;
 - **100 GB** acomodam os exames e fotos enviados pelos pacientes e os backups locais;
 - 2 vCPUs mantêm o app responsivo enquanto um backup ou build está rodando.
 
@@ -79,7 +172,7 @@ Na configuração inicial do VPS (ou depois, em *hPanel → VPS → Sistema oper
 
 - **Opção A (recomendada):** *Sistema operacional puro* → **Ubuntu 24.04 LTS**.
 - **Opção B:** *Aplicativo/template* → **Ubuntu 24.04 with Docker**. Também funciona: o script de
-  preparação detecta que o Docker já está instalado.
+  preparação detecta que o Docker já está instalado e o mantém.
 - **Evite** templates com painel de controle (CyberPanel, cPanel, etc.): eles ocupam as portas
   80/443, que o Caddy precisa.
 
@@ -120,17 +213,18 @@ senha.
 
 O script `deploy/scripts/install-server.sh` deixa um Ubuntu 24.04 novo pronto: atualiza o sistema,
 instala o **Docker** e o **Docker Compose** (repositório oficial da Docker), configura o
-**firewall** (libera apenas SSH, 80, 443 e 443/UDP), cria o usuário **`deploy`** (com as suas
+**firewall** (libera apenas o SSH, 80, 443 e 443/UDP), cria o usuário **`deploy`** (com as suas
 chaves SSH), cria **swap** se a memória for pequena, ativa **atualizações automáticas de
 segurança** e o **fail2ban**, e cria a pasta de backups. Pode ser executado de novo sem problemas.
+É testado a cada mudança num Ubuntu 24.04 descartável (`.github/scripts/test-install-server.sh`).
 
-1. Envie o script do seu computador para o servidor (na pasta do projeto):
+1. No servidor, como root, baixe o script:
    ```bash
-   scp deploy/scripts/install-server.sh root@203.0.113.10:/root/
+   curl -fsSL https://raw.githubusercontent.com/joaoptc2/Consultorio/main/deploy/scripts/install-server.sh -o /root/install-server.sh
    ```
-   (Se o repositório for público, pode baixar direto no servidor com
-   `curl -fsSLO https://raw.githubusercontent.com/SUA-ORG/jornada/main/deploy/scripts/install-server.sh`.)
-2. No servidor, como root:
+   (Ou envie do seu computador, na pasta do projeto:
+   `scp deploy/scripts/install-server.sh root@203.0.113.10:/root/`.)
+2. Rode:
    ```bash
    bash /root/install-server.sh
    ```
@@ -147,14 +241,26 @@ Opções (variáveis antes do comando), por exemplo
 |---|---|---|
 | `DEPLOY_USER` | `deploy` | Nome do usuário que roda a aplicação. |
 | `TIMEZONE` | `America/Sao_Paulo` | Fuso do servidor (horário do cron dos backups). |
-| `SSH_PORT` | `22` | Porta do SSH liberada no firewall. |
-| `SWAP_SIZE_MB` / `SWAP_WHEN_RAM_BELOW_MB` | `2048` / `2048` | Cria 2 GB de swap se a RAM for menor que 2 GB. Para forçar: `SWAP_WHEN_RAM_BELOW_MB=999999`. |
-| `DISABLE_SSH_PASSWORD` | `0` | `1` desativa login SSH por senha (só faça se a sua chave já funciona!). |
+| `SSH_PORT` | `22` | Porta extra liberada no firewall. As portas em que o SSH já escuta (`sshd -T`) são liberadas sempre, antes de o firewall ser ativado. |
+| `SWAP_SIZE_MB` / `SWAP_WHEN_RAM_BELOW_MB` | `2048` / `6144` | Cria 2 GB de swap se a RAM for menor que 6 GB (KVM 1) e ainda não houver swap; exige 2 GB + 5 GB livres no disco. Para forçar: `SWAP_WHEN_RAM_BELOW_MB=999999`. |
+| `DISABLE_SSH_PASSWORD` | `0` | `1` desativa login SSH por senha e login de root por senha (só faça se a sua chave já funciona!). O script confere o resultado com `sshd -T`. |
 | `AUTO_REBOOT` | `0` | `1` reinicia sozinho às 04:00 quando uma atualização de segurança exigir. |
 | `INSTALL_FAIL2BAN` | `1` | `0` para não instalar o fail2ban. |
 
-> **Firewall da Hostinger:** além do `ufw`, o hPanel tem um firewall próprio (*VPS → Firewall*).
-> Se você ativá-lo, crie regras liberando **TCP 22, 80, 443** e **UDP 443**.
+> **Firewall da Hostinger:** além do `ufw` (dentro do servidor), o hPanel tem um firewall próprio
+> (*VPS → Firewall*), que filtra **antes** do tráfego chegar ao VPS. Os dois valem ao mesmo tempo.
+> Se você ativar o do hPanel, crie regras liberando **TCP 22, 80, 443** e **UDP 443** (HTTP/3).
+>
+> **Docker e ufw:** portas publicadas por containers (`ports:` no `docker-compose.yml`) passam
+> **por fora** do `ufw`, pelas regras que o próprio Docker cria. Só o Caddy publica portas (80 e
+> 443); o Postgres e a aplicação ficam na rede interna. Não acrescente `ports:` ao `db` ou ao
+> `app`: o firewall não os protegeria.
+>
+> **Senha de root e SSH:** as imagens de nuvem trazem um `50-cloud-init.conf` que liga o login por
+> senha. Com `DISABLE_SSH_PASSWORD=1`, o script grava `00-jornada.conf` (lido antes e, por isso,
+> com prioridade) e confere com `sshd -T`. Sem chave SSH no usuário de deploy, a opção é ignorada
+> para não trancar você fora. Enquanto o SSH aceitar senha, o resumo no final do script avisa
+> (e também quando as atualizações pedem reinício). Veja [Segurança e LGPD](#segurança-e-lgpd).
 
 ---
 
@@ -162,14 +268,15 @@ Opções (variáveis antes do comando), por exemplo
 
 Ainda como `deploy` no servidor.
 
-**Repositório público:**
-
 ```bash
-git clone https://github.com/SUA-ORG/jornada.git ~/jornada
+git clone https://github.com/joaoptc2/Consultorio.git ~/jornada
 ```
 
-**Repositório privado (GitHub)** — use uma *deploy key* (chave só de leitura, exclusiva do
-servidor):
+A pasta no servidor é sempre `~/jornada` (o nome do repositório não importa; o cron de backup e
+este guia usam esse caminho).
+
+**Se você usar um fork privado (GitHub)** — use uma *deploy key* (chave só de leitura, exclusiva
+do servidor):
 
 ```bash
 ssh-keygen -t ed25519 -f ~/.ssh/github_jornada -N "" -C "deploy@vps-jornada"
@@ -186,7 +293,7 @@ Host github.com
   IdentitiesOnly yes
 EOF
 chmod 600 ~/.ssh/config
-git clone git@github.com:SUA-ORG/jornada.git ~/jornada
+git clone git@github.com:SUA-ORG/SEU-FORK.git ~/jornada
 ```
 
 Os demais comandos deste guia assumem que você está em `~/jornada`:
@@ -238,23 +345,17 @@ Todas as configurações da produção ficam em **`deploy/.env`** (nunca vai par
 
 ```bash
 cd ~/jornada
-cp deploy/.env.example deploy/.env
+./deploy/scripts/init-env.sh --email voce@seudominio.com.br --host plataforma.seudominio.com.br
 ```
 
-Gere os segredos automaticamente (o comando só preenche valores que ainda estão vazios — pode
-rodar de novo sem perigo):
+O `init-env.sh` cria o `deploy/.env` a partir do `deploy/.env.example`, gera os segredos
+(`POSTGRES_PASSWORD`, `JWT_SECRET`, `APP_ENCRYPTION_KEY`, `TLS_ASK_TOKEN`) e as chaves de
+**push** (VAPID), deixa o arquivo com permissão `600` e confere tudo com `deploy.sh --check`. Sem
+`--host`, o painel fica em `painel.<IP-com-hífens>.sslip.io` (veja o
+[Teste rápido](#teste-rápido-na-vps)). Pode rodar de novo quando quiser: ele só preenche o que está
+vazio ou com valor de exemplo e **nunca troca um segredo já definido**.
 
-```bash
-sed -i \
-  -e "s|^POSTGRES_PASSWORD=$|POSTGRES_PASSWORD=$(openssl rand -hex 24)|" \
-  -e "s|^JWT_SECRET=$|JWT_SECRET=$(openssl rand -base64 48)|" \
-  -e "s|^APP_ENCRYPTION_KEY=$|APP_ENCRYPTION_KEY=$(openssl rand -base64 32)|" \
-  -e "s|^TLS_ASK_TOKEN=$|TLS_ASK_TOKEN=$(openssl rand -hex 32)|" \
-  deploy/.env
-chmod 600 deploy/.env
-```
-
-Agora edite o arquivo e ajuste os domínios e e-mails:
+Para ajustar o resto (e-mail, Google, limites), edite o arquivo:
 
 ```bash
 nano deploy/.env
@@ -262,7 +363,7 @@ nano deploy/.env
 
 (No `nano`: as setas movem o cursor; **Ctrl+O** e **Enter** salvam; **Ctrl+X** sai.)
 
-O mínimo para o primeiro deploy:
+O mínimo para o primeiro deploy (o `init-env.sh` preenche tudo):
 
 | Variável | Exemplo | O que é |
 |---|---|---|
@@ -272,7 +373,6 @@ O mínimo para o primeiro deploy:
 | `JWT_SECRET` | *(gerado)* | Segredo das sessões. |
 | `APP_ENCRYPTION_KEY` | *(gerado)* | Chave que criptografa os tokens do Google. |
 | `TLS_ASK_TOKEN` | *(gerado)* | Protege a emissão automática de certificados. |
-| `GOOGLE_OAUTH_REDIRECT_URL` | `https://plataforma.seudominio.com.br/api/m/agenda/public/google/callback` | Troque o domínio pelo seu `PLATFORM_HOST`. |
 
 Push, e-mail e Google Agenda são opcionais e podem ser configurados depois (seções abaixo). Cada
 variável está explicada em comentários dentro do próprio arquivo.
@@ -298,8 +398,8 @@ cd ~/jornada
 
 O script confere o `deploy/.env`, constrói a imagem da aplicação, sobe os três serviços
 (**db** — Postgres, **app** — API e webapp, **caddy** — HTTPS), aplica as migrações do banco,
-espera a aplicação ficar saudável e mostra o status. O **primeiro build leva de 5 a 15 minutos**;
-os próximos são mais rápidos.
+espera a aplicação ficar saudável e mostra o status. O **primeiro build leva de 1 a 5 minutos**
+(mais o download das imagens base); os próximos aproveitam o cache.
 
 Confira:
 
@@ -311,8 +411,20 @@ Os três serviços devem estar `Up` (o `app` e o `db` com `(healthy)`). No naveg
 `https://plataforma.seudominio.com.br/api/health` — deve aparecer `{"ok":true}` com o cadeado do
 HTTPS.
 
+No log da aplicação há, logo depois das migrações, uma linha por integração dizendo o que está
+ativo: e-mail, push, Google Agenda, WhatsApp. Para ver só essas linhas:
+
+```bash
+./deploy/scripts/logs.sh app --no-follow -n all | grep '"integration"'
+```
+
+(`-n all` lê o log desde a subida do container: essas linhas só aparecem uma vez, na subida.) O log é JSON: leia o campo `msg`. `"level":30` é informação (ex.: “e-mail desativado (SMTP_URL
+vazio)” é normal num teste); `"level":40` é um aviso de configuração incompleta, não um erro — a
+mensagem diz qual variável falta. Erros de verdade aparecem com `"level":50`.
+
 > Dica: dentro de `~/jornada/deploy` você pode usar `docker compose ...` diretamente (ele lê o
-> `docker-compose.yml` e o `.env` dessa pasta).
+> `docker-compose.yml`, o `.env` e, se existir, o `docker-compose.override.yml` dessa pasta; os
+> scripts fazem o mesmo).
 
 ---
 
@@ -335,24 +447,33 @@ Depois, acesse **`https://plataforma.seudominio.com.br/plataforma`** e entre.
 
 ## Primeira clínica e o domínio dela
 
+Para conhecer o sistema antes, os dados de demonstração criam duas clínicas prontas:
+`./deploy/scripts/demo-data.sh` (veja `--help`; use só num servidor sem dados reais).
+
 Resumo (o passo a passo detalhado está no [guia do operador](WHITELABEL.md)):
 
-1. No painel da plataforma: **Clínicas → Nova clínica** (nome, identificador, fuso horário).
+1. No painel da plataforma: **Clínicas → Nova clínica** (nome, identificador, fuso horário e,
+   se quiser, já o domínio principal). No mesmo formulário vem marcado **Convidar o administrador da
+   clínica** (nome e e-mail): ao criar, aparece o link do convite para copiar (sem SMTP
+   configurado, o convite não sai por e-mail — envie o link você mesmo).
 2. Em **Domínios**, cadastre o domínio da clínica (ex.: `app.suaclinica.com.br`) e marque como
-   principal.
+   principal (se não fez no passo 1).
 3. No DNS do domínio da clínica, crie o registro (`CNAME app → plataforma.seudominio.com.br`, ou
    `A app → IP do VPS`) e confira com `dig +short app.suaclinica.com.br`.
 4. Abra `https://app.suaclinica.com.br`. **O certificado é emitido automaticamente no primeiro
    acesso** (on-demand TLS) — o primeiro carregamento pode levar alguns segundos a mais.
 5. Configure **aparência**, **logo/ícone** e **módulos**.
-6. Convide o **admin da clínica**, que passa a cadastrar equipe e pacientes em `/painel`.
+6. O **admin da clínica** abre o link do convite, cria a senha e passa a cadastrar equipe e
+   pacientes em `/painel` (cada cadastro também gera um link de convite).
 
 ---
 
 ## Notificações push (VAPID)
 
 As notificações push (novas mensagens, lembretes de consultas, exames aprovados...) usam o padrão
-Web Push, que precisa de um par de chaves **VAPID** — gerado **uma única vez**.
+Web Push, que precisa de um par de chaves **VAPID** — gerado **uma única vez**. Se você usou o
+`init-env.sh`, as chaves já foram geradas (e o `VAPID_SUBJECT` aponta para o seu e-mail): pule
+para os requisitos nos aparelhos. À mão:
 
 1. Gere as chaves (depois do primeiro deploy, pois usa a imagem já construída):
    ```bash
@@ -734,19 +855,51 @@ O Caddy repassa WebSockets automaticamente; não há nada a configurar no servid
 O domínio acessado não está cadastrado em nenhuma clínica. Cadastre-o (exatamente como aparece no
 navegador, sem `https://`) no painel da plataforma.
 
-### O build falha com “Killed” ou código 137
+### O build falha com “Killed”, código 137 ou 134
 
-Falta de memória durante o build. Crie swap (`SWAP_WHEN_RAM_BELOW_MB=999999 sudo bash
-deploy/scripts/install-server.sh`) ou use um plano com mais RAM.
+Falta de memória durante o build (ele precisa de ~1 GB livre; com 768 MB falha). Confira com
+`free -h`. Crie swap (`SWAP_WHEN_RAM_BELOW_MB=999999 sudo bash deploy/scripts/install-server.sh`)
+ou use um plano com mais RAM.
 
 ### “toomanyrequests” / “429 Too Many Requests” no build
 
-O Docker Hub limita downloads anônimos. Aguarde alguns minutos, ou crie uma conta gratuita no
-Docker Hub e rode `docker login` no servidor.
+O Docker Hub limita downloads anônimos por IP, e IPs de VPS costumam ser compartilhados. Opções:
+
+1. Aguarde alguns minutos e rode o deploy de novo.
+2. Crie uma conta gratuita no Docker Hub e rode `docker login` no servidor (limite maior).
+3. Use um **espelho público** das mesmas imagens oficiais. No `deploy/.env`:
+   ```
+   NODE_IMAGE=mirror.gcr.io/library/node:22-bookworm-slim
+   POSTGRES_IMAGE=mirror.gcr.io/library/postgres:16
+   CADDY_IMAGE=mirror.gcr.io/library/caddy:2
+   ```
+   e rode `./deploy/scripts/deploy.sh --no-pull`. Alternativa:
+   `public.ecr.aws/docker/library/<imagem>:<tag>` (a Amazon também impõe um limite de dados a
+   downloads anônimos e responde “Data limit exceeded” quando ele acaba).
+
+A imagem da aplicação não usa `apt-get` nem baixa nada do Docker Hub além dessas três imagens
+(a fonte dos ícones vem do próprio repositório, em `deploy/fonts`).
+
+### O build falha com “SELF_SIGNED_CERT_IN_CHAIN” (rede com proxy)
+
+Acontece só em redes que interceptam HTTPS (proxy corporativo), nunca num VPS comum. Entregue a CA
+do proxy ao build, sem gravá-la na imagem, num `deploy/docker-compose.override.yml` (fica fora do
+git e os scripts o carregam sozinhos):
+
+```yaml
+services:
+  app:
+    build:
+      secrets: [extra_ca]
+secrets:
+  extra_ca:
+    file: /caminho/para/ca-do-proxy.crt
+```
 
 ### Upload de arquivo falha (arquivo grande)
 
-O limite é `UPLOAD_MAX_MB` (padrão 15 MB). Para aumentar, altere no `deploy/.env` — **número
+O limite é `UPLOAD_MAX_MB` (padrão 15 MB). O mesmo valor vale no servidor, no Caddy e na tela de envio
+do app (que recebe o limite do servidor e mostra “até N MB cada”). Para aumentar, altere no `deploy/.env` — **número
 inteiro de 1 a 200, sem casas decimais**: o Caddy soma uma folga ao valor (`15` vira `15.9MiB`) e
 `15.5` o impediria de subir, tirando todas as clínicas do ar. Aplique com:
 
@@ -804,14 +957,109 @@ Dicas:
 
 ## Segurança e LGPD
 
-- `deploy/.env` com permissão `600` (o `deploy.sh` corrige) e cópia em gerenciador de senhas.
-- Acesso SSH por **chave**; considere `DISABLE_SSH_PASSWORD=1` no `install-server.sh`.
-- Apenas as portas 22, 80 e 443 abertas; o Postgres não é exposto à internet.
-- Atualizações automáticas de segurança ativas; atualize a aplicação regularmente.
-- Backups diários com cópia **criptografada** fora do servidor; teste a restauração.
+### Antes de receber pacientes reais
+
+O [Teste rápido](#teste-rápido-na-vps) serve para conhecer o sistema com dados fictícios. Antes do
+primeiro paciente de verdade:
+
+1. **Domínio próprio, não sslip.io.** O `sslip.io` não está na Public Suffix List: para o
+   navegador, todos os endereços `*.sslip.io` do mundo são o “mesmo site”. Um site de outra pessoa
+   em `*.sslip.io` consegue gravar cookies que o navegador também envia para as suas clínicas, e o
+   `SameSite` dos cookies não separa os dois. Para teste com dados fictícios não importa; para dados
+   de saúde, use `painel.seudominio.com.br` e domínios próprios nas clínicas
+   ([Do teste para um domínio próprio](#teste-rápido-na-vps)).
+2. **Sem contas de demonstração.** As contas do `demo-data.sh` dividem uma senha que aparece no
+   terminal. Num servidor que vai receber dados reais, não rode o `demo-data.sh`. Se o servidor de
+   teste vai virar o de produção, apague o banco e os arquivos (os certificados ficam) e recomece:
+   ```bash
+   cd ~/jornada/deploy && docker compose down
+   docker volume rm jornada_pgdata jornada_storage   # APAGA todos os dados
+   cd ~/jornada && ./deploy/scripts/deploy.sh --no-pull
+   ./deploy/scripts/create-platform-admin.sh
+   ```
+   Use para o administrador real uma senha forte e única.
+3. **SSH só com chave.** Confirme que `ssh deploy@<IP>` entra com a sua chave e então, como root:
+   `DISABLE_SSH_PASSWORD=1 bash /root/install-server.sh`. Enquanto o login por senha estiver
+   ativo, o script avisa no final de cada execução. Use também uma senha de root longa e única
+   no hPanel.
+4. **Reinicie** depois da primeira instalação se o script avisar que as atualizações pedem
+   reinício (`reboot`).
+5. **Teste a instalação como um visitante qualquer**, do seu computador (precisa de `bash` e
+   `curl`; no Windows, use o WSL ou o Git Bash), na pasta do projeto:
+   ```bash
+   .github/scripts/check-deploy-security.sh --live https://painel.seudominio.com.br \
+     --clinic https://clinica.seudominio.com.br
+   ```
+   Ele confere, sem login: `/internal` bloqueado, nenhum certificado para domínio não cadastrado,
+   Postgres (5432), aplicação (3000) e admin do Caddy (2019) fechados, cabeçalhos de segurança,
+   CSRF, CORS, WebSocket de outra origem, isolamento entre plataforma e clínica e erros sem
+   detalhes internos. Termina com `Todas as conferências de segurança passaram` (código de saída
+   0). Rode de novo depois de cada mudança no `docker-compose.yml`, no `Caddyfile` ou no firewall.
+6. **Backups fora do servidor** (seção [Cópia fora do servidor](#cópia-fora-do-servidor-recomendado))
+   e o **`deploy/.env` guardado num gerenciador de senhas**: sem o `APP_ENCRYPTION_KEY` dele, um
+   backup restaurado em outro servidor perde os tokens do Google e do WhatsApp.
+
+### O que já vem protegido (não desfaça)
+
+- **Rede.** Só o Caddy publica portas (80 e 443). A aplicação e o Postgres ficam em redes internas
+  do Docker; o Postgres fica numa rede sem saída para a internet (`backend`, `internal: true`) e o
+  Caddy nem enxerga o Postgres. **Não acrescente `ports:` ao `db` ou ao `app`**: portas publicadas
+  pelo Docker passam por fora do `ufw`.
+- **Containers.** Todos com `no-new-privileges` e `cap_drop: [ALL]`; o Caddy recebe de volta só
+  `NET_BIND_SERVICE` (portas 80/443) e o Postgres só as permissões de que o próprio entrypoint
+  precisa. A aplicação roda como o usuário `node`, a imagem não contém segredos e nenhum serviço
+  monta o `docker.sock`.
+- **HTTPS.** Certificados sob demanda **só** para domínios cadastrados na plataforma: o Caddy
+  pergunta à aplicação (`/internal/tls-ask`, com o `TLS_ASK_TOKEN`), e `/internal` não responde
+  de fora. HSTS de 1 ano **sem** `includeSubDomains`: o painel costuma ficar num subdomínio de um
+  domínio que tem outros serviços (site, e-mail, sistemas antigos só em HTTP), e o
+  `includeSubDomains` os quebraria no navegador por um ano.
+- **Navegador.** CSP com nonce (sem scripts de terceiros), `nosniff`, a página não pode ser
+  embutida em outro site (`frame-ancestors 'none'`), sem os cabeçalhos `Server`, `Via` e
+  `X-Powered-By`; respostas da API com `Cache-Control: no-store`.
+- **Sessão.** Cookies `HttpOnly` + `Secure` + `SameSite=Lax`; toda alteração exige o cabeçalho
+  `X-Requested-With` (proteção contra CSRF); CORS fechado; o WebSocket confere a origem.
+- **Login.** No máximo 10 tentativas por minuto para cada conta e, depois de 10 senhas erradas em
+  15 minutos, a conta fica bloqueada por 15 minutos (até com a senha certa). Quem souber o e-mail
+  de alguém consegue provocar esse bloqueio; se acontecer, aguarde os 15 minutos (as tentativas
+  ficam na auditoria, com o IP).
+- **IP do visitante.** A aplicação só aceita o `X-Forwarded-For` vindo do Caddy (redes privadas do
+  Docker); um cabeçalho forjado vindo da internet é ignorado, então o IP da auditoria e dos limites
+  de tentativas não pode ser falsificado.
+- **Arquivos.** Tamanho máximo `UPLOAD_MAX_MB` (no Caddy e na aplicação), tipo conferido pelo
+  conteúdo (não pela extensão), nenhum arquivo em URL pública, download só com sessão e com
+  cabeçalhos que impedem execução no navegador. No volume, pastas `750` e arquivos `640`.
+- **Backups.** Pasta `700` e arquivos `600` (só o usuário de deploy lê).
+
+### Manutenção
+
+- **Atualizações do Ubuntu:** as de segurança são automáticas (`unattended-upgrades`), mas o
+  **Docker** (repositório da Docker) não entra nelas. Uma vez por mês:
+  `sudo apt update && sudo apt upgrade` e, se existir `/var/run/reboot-required`, `sudo reboot`
+  (ou instale com `AUTO_REBOOT=1`).
+- **Atualizações da aplicação:** `./deploy/scripts/deploy.sh` também baixa as imagens base mais
+  novas (Node, Postgres, Caddy) com as correções de segurança delas.
+- **Grupo `docker` = root.** Quem entra como `deploy` controla o servidor inteiro (o Docker roda
+  como root). Só dê esse acesso a quem você daria a senha de root.
+- **O repositório é público.** Nunca faça commit do `deploy/.env`, de backups ou de dados de
+  pacientes (o `.gitignore` já ignora o `.env`; confira o `git status` antes de qualquer commit
+  feito no servidor).
+- **Mudou o `docker-compose.yml` ou o `Caddyfile`?** `bash .github/scripts/check-deploy-security.sh`
+  confere as proteções acima (o CI roda o mesmo a cada push).
+- **Instalações anteriores a esta versão** podem ter pastas de arquivos com permissão `777`
+  dentro do volume (criadas pelo `demo-data.sh`). Para corrigir, uma vez:
+  ```bash
+  cd ~/jornada/deploy && docker compose exec app sh -c \
+    'find /data/storage -type d -exec chmod 750 {} + && find /data/storage -type f -exec chmod 640 {} +'
+  ```
+
+### LGPD
+
 - Prefira o data center do **Brasil**.
+- Backups diários com cópia **criptografada** fora do servidor; teste a restauração.
 - A aplicação registra auditoria de acessos sensíveis (login, visualização de ficha, download de
   arquivo, alterações de equipe/aparência/módulos) e nunca expõe arquivos por URL pública.
+- Logs dos containers rotacionados (10 MB × 5).
 - Nos termos com cada clínica, deixe claro o papel de cada parte na LGPD: em geral a clínica é a
   **controladora** dos dados dos pacientes e você, como operador da plataforma, o **operador**.
 
@@ -827,7 +1075,10 @@ Dicas:
 | Logs | `./deploy/scripts/logs.sh [app\|caddy\|db]` |
 | Backup | `./deploy/scripts/backup.sh` |
 | Restaurar | `./deploy/scripts/restore.sh --db <arquivo> [--storage <arquivo>]` |
+| Criar/completar o `deploy/.env` | `./deploy/scripts/init-env.sh --email <e-mail> [--host <domínio>]` |
 | Criar admin da plataforma | `./deploy/scripts/create-platform-admin.sh` |
+| Dados de demonstração | `./deploy/scripts/demo-data.sh [--base <domínio>]` (servidor sem dados reais) |
+| Conferir a segurança (do seu computador) | `.github/scripts/check-deploy-security.sh --live https://<painel> --clinic https://<clínica>` |
 | Gerar chaves VAPID | `cd deploy && docker compose run --rm --no-deps app node dist/scripts/generate-vapid.js` |
 | Aplicar mudança no `.env` | `./deploy/scripts/deploy.sh --no-pull` (confere o `.env` antes de recriar os containers) |
 | Só conferir o `.env` | `./deploy/scripts/deploy.sh --check` |

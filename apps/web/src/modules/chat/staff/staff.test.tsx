@@ -155,7 +155,9 @@ describe('team inbox (/painel/mensagens)', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: /Remover filtro/ })).not.toBeInTheDocument());
   });
 
-  it('prefixes the preview with “Você” for team messages and “Automática” for system ones', async () => {
+  // PW8: system messages are auto replies, agenda reminders and WhatsApp template copies the team
+  // sent — the summary carries no kind, so the preview names the clinic (like the thread does).
+  it('prefixes the preview with “Você” for team messages and “Clínica” for system ones', async () => {
     const auto = summary({
       patient: { id: '00000000-0000-4000-8000-0000000000a3', name: 'Juliana Prado', avatarUrl: null, status: 'active' },
       lastMessageSenderType: 'system',
@@ -172,9 +174,10 @@ describe('team inbox (/painel/mensagens)', () => {
       pattern: '/painel/mensagens/*',
       routes: inboxRoutes({ 'GET /api/m/chat/conversations': { items: [auto, team], nextCursor: null } }),
     });
-    expect(await screen.findByText('Automática: Recebemos sua mensagem fora do horário.')).toBeInTheDocument();
+    expect(await screen.findByText('Clínica: Recebemos sua mensagem fora do horário.')).toBeInTheDocument();
     expect(screen.getByText('Você: Está tudo bem com o curativo.')).toBeInTheDocument();
     expect(screen.queryByText(/^Você: Recebemos/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Automática:/)).not.toBeInTheDocument();
   });
 
   it('hides the attachment button when the clinic turned attachments off', async () => {

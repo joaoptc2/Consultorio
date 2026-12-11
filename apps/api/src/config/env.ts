@@ -5,6 +5,11 @@ import { fromApiRoot } from '../core/paths.js';
 const DEV_JWT_SECRET = 'dev-only-jwt-secret-change-me-0123456789abcdef';
 const DEV_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
 
+/** Empty or blank values count as "not set". */
+function optionalValue(v: string | undefined): string | undefined {
+  return typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
+}
+
 /** Treats empty strings as "not set" so `.env` files with `FOO=` behave like missing vars. */
 const optionalString = z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), z.string().trim().optional());
 
@@ -93,12 +98,33 @@ export interface Env {
   LOG_LEVEL: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
 }
 
+/** One invalid/missing variable, with an operator-facing explanation (pt-BR). */
+export interface EnvIssue {
+  variable: string;
+  message: string;
+}
+
+/** Invalid environment: every problem found, per variable (see `formatEnvError` in startup.ts). */
 export class EnvError extends Error {
-  constructor(message: string) {
-    super(message);
+  readonly issues: EnvIssue[];
+  constructor(issues: EnvIssue[]) {
+    super(`Invalid environment: ${issues.map((i) => `${i.variable}: ${i.message}`).join('; ')}`);
     this.name = 'EnvError';
+    this.issues = issues;
   }
 }
+
+/** Explanations for values that do not parse (the zod message is generic and may be in English). */
+const FORMAT_HINTS: Record<string, string> = {
+  NODE_ENV: 'use development, test ou production',
+  PORT: 'número inteiro de 1 a 65535',
+  UPLOAD_MAX_MB: 'número inteiro de 1 a 200, sem casas decimais (ex.: 15)',
+  LOG_LEVEL: 'use fatal, error, warn, info, debug, trace ou silent',
+  WHATSAPP_GRAPH_VERSION: 'use o formato v25.0 (ou deixe vazio)',
+  WHATSAPP_GRAPH_BASE_URL: 'URL http(s) completa (ou deixe vazio para usar https://graph.facebook.com)',
+};
+
+const HOSTNAME_RE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
 
 function isHttpsOrLoopback(raw: string): boolean {
   const url = new URL(raw);
@@ -115,56 +141,105 @@ function decodeKey(raw: string): Buffer | null {
 }
 
 /**
+ * Why a database URL cannot work, or null. The Compose file builds it from POSTGRES_PASSWORD, so a
+ * password with `/ @ # ? %` (e.g. from `openssl rand -base64`) silently points to the wrong host.
+ */
+export function databaseUrlProblem(url: string): string | null {
+  const special = 'a senha (POSTGRES_PASSWORD) parece ter caracteres que quebram a URL (/ @ # ? % ou espaço) — use só letras e números (openssl rand -hex 24) ou codifique-os (%2F, %40…)';
+  if (!/^postgres(?:ql)?:\/\//i.test(url)) return 'use o formato postgres://USUARIO:SENHA@HOST:5432/BANCO';
+  const rest = url.slice(url.indexOf('://') + 3);
+  const authority = rest.split(/[/?#]/)[0] ?? '';
+  if (/\s/.test(url) || (rest.includes('@') && !authority.includes('@')) || (authority.match(/@/g) ?? []).length > 1) return special;
+  try {
+    decodeURIComponent(authority);
+    const parsed = new URL(url);
+    if (!parsed.hostname) return 'falta o host do banco: postgres://USUARIO:SENHA@HOST:5432/BANCO';
+  } catch {
+    return special;
+  }
+  return null;
+}
+
+/**
  * Reads and validates the environment. Fails fast (throws EnvError) on invalid values and, in
  * production, when JWT_SECRET / APP_ENCRYPTION_KEY are missing, weak or equal to the dev defaults.
  */
 export function loadEnv(source: Record<string, string | undefined> = process.env): Env {
-  const parsed = EnvSchema.safeParse(source);
+  const issues: EnvIssue[] = [];
+  let parsed = EnvSchema.safeParse(source);
   if (!parsed.success) {
-    const issues = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
-    throw new EnvError(`Invalid environment: ${issues}`);
+    // Report every unparseable variable, then keep validating the rest (all problems in one go).
+    const bad = new Set<string>();
+    for (const i of parsed.error.issues) {
+      const variable = String(i.path[0] ?? '?');
+      if (bad.has(variable)) continue;
+      bad.add(variable);
+      issues.push({ variable, message: FORMAT_HINTS[variable] ?? i.message });
+    }
+    parsed = EnvSchema.safeParse(Object.fromEntries(Object.entries(source).filter(([k]) => !bad.has(k))));
+    if (!parsed.success) throw new EnvError(issues);
   }
   const e = parsed.data;
   const isProduction = e.NODE_ENV === 'production';
-  const problems: string[] = [];
+  const problem = (variable: string, message: string) => issues.push({ variable, message });
+
+  if (isProduction && !optionalValue(source.DATABASE_URL)) {
+    problem('DATABASE_URL', 'obrigatório em produção (no Docker Compose ele é montado a partir de POSTGRES_USER, POSTGRES_PASSWORD e POSTGRES_DB)');
+  } else if (optionalValue(source.DATABASE_URL)) {
+    const dbProblem = databaseUrlProblem(e.DATABASE_URL);
+    if (dbProblem) problem('DATABASE_URL', dbProblem);
+  }
 
   let jwtSecret = e.JWT_SECRET;
   if (!jwtSecret) {
-    if (isProduction) problems.push('JWT_SECRET is required in production');
+    if (isProduction) problem('JWT_SECRET', 'obrigatório em produção, mínimo de 32 caracteres — gere com: openssl rand -base64 48');
     jwtSecret = DEV_JWT_SECRET;
   } else if (jwtSecret.length < 32) {
-    problems.push('JWT_SECRET must have at least 32 characters');
+    problem('JWT_SECRET', `precisa ter pelo menos 32 caracteres (tem ${jwtSecret.length}) — gere com: openssl rand -base64 48`);
   } else if (isProduction && jwtSecret === DEV_JWT_SECRET) {
-    problems.push('JWT_SECRET must not use the development default in production');
+    problem('JWT_SECRET', 'não use o valor de desenvolvimento em produção — gere com: openssl rand -base64 48');
   }
 
   let encryptionKey: Buffer;
   if (!e.APP_ENCRYPTION_KEY) {
-    if (isProduction) problems.push('APP_ENCRYPTION_KEY is required in production (32 bytes, base64)');
+    if (isProduction) problem('APP_ENCRYPTION_KEY', 'obrigatório em produção: exatamente 32 bytes em base64 — gere com: openssl rand -base64 32');
     encryptionKey = Buffer.from(DEV_ENCRYPTION_KEY, 'base64');
   } else {
     const key = decodeKey(e.APP_ENCRYPTION_KEY);
     if (!key) {
-      problems.push('APP_ENCRYPTION_KEY must be 32 bytes encoded as base64 (openssl rand -base64 32)');
+      problem('APP_ENCRYPTION_KEY', 'precisa ser exatamente 32 bytes em base64 — gere com: openssl rand -base64 32');
       encryptionKey = Buffer.alloc(32);
     } else {
       if (isProduction && e.APP_ENCRYPTION_KEY === DEV_ENCRYPTION_KEY) {
-        problems.push('APP_ENCRYPTION_KEY must not use the development default in production');
+        problem('APP_ENCRYPTION_KEY', 'não use o valor de desenvolvimento em produção — gere com: openssl rand -base64 32');
       }
       encryptionKey = key;
     }
   }
 
-  if (e.VAPID_PUBLIC_KEY && !e.VAPID_PRIVATE_KEY) problems.push('VAPID_PRIVATE_KEY is required when VAPID_PUBLIC_KEY is set');
+  if (e.PLATFORM_HOST && !HOSTNAME_RE.test(e.PLATFORM_HOST)) {
+    problem('PLATFORM_HOST', 'informe só o domínio, sem https:// e sem barra (ex.: plataforma.seudominio.com.br)');
+  }
+  if (e.TLS_ASK_TOKEN && !/^[A-Za-z0-9_-]+$/.test(e.TLS_ASK_TOKEN)) {
+    problem('TLS_ASK_TOKEN', 'use apenas letras e números (o valor vai na URL do Caddy) — gere com: openssl rand -hex 32');
+  }
+  if (e.SMTP_URL && !/^smtps?:\/\/[^\s]+$/i.test(e.SMTP_URL)) {
+    problem('SMTP_URL', 'use o formato smtps://USUARIO:SENHA@HOST:465 ou smtp://USUARIO:SENHA@HOST:587');
+  }
+  if (e.GOOGLE_OAUTH_REDIRECT_URL && !/^https?:\/\/[^\s]+$/i.test(e.GOOGLE_OAUTH_REDIRECT_URL)) {
+    problem('GOOGLE_OAUTH_REDIRECT_URL', 'URL completa, ex.: https://plataforma.seudominio.com.br/api/m/agenda/public/google/callback');
+  }
+  if (e.VAPID_PUBLIC_KEY && !e.VAPID_PRIVATE_KEY) problem('VAPID_PRIVATE_KEY', 'obrigatório quando VAPID_PUBLIC_KEY está preenchido (gere o par com generate-vapid)');
+  if (e.VAPID_PRIVATE_KEY && !e.VAPID_PUBLIC_KEY) problem('VAPID_PUBLIC_KEY', 'obrigatório quando VAPID_PRIVATE_KEY está preenchido (gere o par com generate-vapid)');
   if (isProduction && e.WHATSAPP_FAKE_GATEWAY) {
-    problems.push('WHATSAPP_FAKE_GATEWAY must not be enabled in production (it fakes every WhatsApp delivery)');
+    problem('WHATSAPP_FAKE_GATEWAY', 'não pode ser ligado em produção (simularia todos os envios do WhatsApp) — remova a linha ou use false');
   }
   // The clinics' access tokens travel in the Authorization header: plain http only to a local mock.
   if (isProduction && e.WHATSAPP_GRAPH_BASE_URL && !isHttpsOrLoopback(e.WHATSAPP_GRAPH_BASE_URL)) {
-    problems.push('WHATSAPP_GRAPH_BASE_URL must use https in production (plain http is accepted only for a loopback mock)');
+    problem('WHATSAPP_GRAPH_BASE_URL', 'precisa usar https em produção (http só para um simulador local em localhost) — normalmente deixe vazio');
   }
 
-  if (problems.length > 0) throw new EnvError(`Invalid environment: ${problems.join('; ')}`);
+  if (issues.length > 0) throw new EnvError(issues);
 
   return Object.freeze({
     NODE_ENV: e.NODE_ENV,

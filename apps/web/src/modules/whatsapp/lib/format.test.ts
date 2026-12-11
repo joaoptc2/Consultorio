@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { appointmentParams, displayPhone, parseKeywords, qualityInfo, templatePreview, tierLimit, unbreakablePhone, windowUntil } from './format';
+import { WHATSAPP_TEMPLATE_KEYS, WHATSAPP_TEMPLATE_TEXTS } from '@jornada/shared';
+import { createTranslator } from '@/core/i18n';
+import { whatsappWebModule } from '../index';
+import { appointmentParams, clinicPhone, displayPhone, parseKeywords, qualityInfo, templateParamLabels, templatePreview, tierLimit, unbreakablePhone, windowUntil } from './format';
+
+const waT = createTranslator(whatsappWebModule.i18n ?? {});
 
 const TZ = 'America/Sao_Paulo';
 
@@ -39,19 +44,40 @@ describe('whatsapp format helpers', () => {
       brand: 'Fadel Clinic',
       appointmentStartsAt: '2026-12-17T17:30:00.000Z',
       timeZone: TZ,
+      labels: templateParamLabels('jr_lembrete_compromisso', waT),
     });
     expect(reminder.text).toBe('Olá, Carla! Lembrete da Fadel Clinic: você tem um compromisso em 17/12 às 14:30.');
     expect(reminder.buttons).toEqual(['Confirmar presença', 'Preciso remarcar']);
     expect(reminder.params.map((p) => p.value)).toEqual(['Carla', 'Fadel Clinic', '17/12', '14:30']);
 
-    const noAppointment = templatePreview('jr_lembrete_compromisso', { patientName: 'Carla', brand: 'Fadel Clinic', timeZone: TZ });
-    expect(noAppointment.text).toContain('[');
+    const noAppointment = templatePreview('jr_lembrete_compromisso', { patientName: 'Carla', brand: 'Fadel Clinic', timeZone: TZ, labels: templateParamLabels('jr_lembrete_compromisso', waT) });
+    expect(noAppointment.text).toContain('[Data]');
     expect(noAppointment.params[2]?.value).toBeNull();
+  });
+
+  it('PW8: parameter labels come from t() (clinic overrides apply), not from the shared pt-BR catalog', () => {
+    const custom = createTranslator({ ...whatsappWebModule.i18n, 'whatsapp.template.param.firstName': 'Nome da paciente' });
+    const preview = templatePreview('jr_nova_mensagem', { patientName: '', brand: 'Fadel Clinic', timeZone: TZ, labels: templateParamLabels('jr_nova_mensagem', custom) });
+    expect(preview.params[0]).toEqual({ label: 'Nome da paciente', value: null });
+    expect(preview.text).toContain('[Nome da paciente]');
+    // Non-catalog templates keep the labels the API sent.
+    expect(templateParamLabels('custom', custom, ['Campo'])).toEqual(['Campo']);
+    // Default pt-BR labels match the catalog registered at Meta (no drift between UI and template).
+    for (const key of WHATSAPP_TEMPLATE_KEYS) {
+      expect(templateParamLabels(key, waT)).toEqual([...WHATSAPP_TEMPLATE_TEXTS[key].params]);
+    }
   });
 
   it('parses opt-out keywords (any separator, uppercase, no duplicates)', () => {
     expect(parseKeywords('parar, sair;stop\nPARAR,  ,cancelar')).toEqual(['PARAR', 'SAIR', 'STOP', 'CANCELAR']);
     expect(parseKeywords('')).toEqual([]);
+  });
+
+  it('PW8: shows the clinic number (Meta display format) like patient numbers', () => {
+    expect(clinicPhone('+55 11 4000-1234')).toBe('+55 (11) 4000-1234');
+    expect(clinicPhone('+55 11 99111-0004')).toBe(displayPhone('+5511991110004'));
+    expect(clinicPhone('+1 555-0100')).toBe('+1 555-0100');
+    expect(clinicPhone(null)).toBe('');
   });
 
   it('displays E.164 numbers', () => {

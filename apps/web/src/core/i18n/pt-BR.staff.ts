@@ -39,7 +39,8 @@ export const staffMessages = {
   'staff.dashboard.empty.team': 'Ver equipe',
 
   // ------------------------------------------------------------------ patients
-  'patients.searchPlaceholder': 'Buscar por nome, e-mail ou telefone',
+  'patients.searchPlaceholder': 'Nome, e-mail ou telefone',
+  'patients.searchLabel': 'Buscar paciente por nome, e-mail ou telefone',
   'patients.count.one': '{count} paciente',
   'patients.count.other': '{count} pacientes',
   'patients.filter.label': 'Filtrar por situação',

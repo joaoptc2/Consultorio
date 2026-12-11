@@ -179,6 +179,62 @@ describe('whatsapp — outbound (24 h window, statuses, media, errors)', () => {
     }
   });
 
+  it('race: a status webhook processed BEFORE the send job stored the wamid is retried later (delayed, bounded) instead of lost', async () => {
+    const w = await waWorld(t);
+    const conversationId = await openWindow(t, w);
+    // Meta answers the send with the wamid and, before processSendJob inserts the row, the
+    // "delivered" webhook for that wamid arrives and is processed by another worker.
+    const original = t.fake.sendMessage.bind(t.fake);
+    let raced = false;
+    t.fake.sendMessage = async (...args) => {
+      const result = await original(...args);
+      const ts = String(Math.floor(Date.now() / 1000));
+      const res = await postWebhook(t, w.account, webhookPayload(w.account, { statuses: [{ id: result.wamid, status: 'delivered', timestamp: ts, recipient_id: '5511991110003' }] }));
+      expect(res.statusCode).toBe(200);
+      await t.jobs.drain({ name: WHATSAPP_JOBS.webhook, maxIterations: 1 });
+      raced = true;
+      return result;
+    };
+    let id: string;
+    try {
+      const res = await staffReply(t, w.staff, conversationId, 'Mensagem com corrida');
+      expect(res.statusCode).toBe(201);
+      id = (res.json() as { id: string }).id;
+      // Runs chat.notify → whatsapp.send (with the early webhook inside), but not the delayed retry yet.
+      await t.jobs.drain({ name: 'chat.notify' });
+      await t.jobs.drain({ name: WHATSAPP_JOBS.send });
+    } finally {
+      t.fake.sendMessage = original;
+    }
+    expect(raced).toBe(true);
+    expect((await chatMessage(t, id)).deliveryStatus).toBe('sent');
+    // The status was re-queued with a delay, carrying only the statuses (no inbound messages to repeat).
+    const retries = t.jobs.pending(WHATSAPP_JOBS.webhook);
+    expect(retries).toHaveLength(1);
+    expect(retries[0]!.opts.startAfter).toBe(3);
+    expect(retries[0]!.data).toMatchObject({ statusRetry: 1, value: { statuses: [{ status: 'delivered' }] } });
+    expect((retries[0]!.data as { value: Record<string, unknown> }).value.messages).toBeUndefined();
+    await t.jobs.drain();
+    expect((await chatMessage(t, id)).deliveryStatus).toBe('delivered');
+    expect((await outRows(t, id))[0]).toMatchObject({ status: 'delivered' });
+  });
+
+  it('statuses of a wamid that never shows up are retried a bounded number of times; old ones are not retried at all', async () => {
+    const w = await waWorld(t);
+    t.jobs.reset();
+    await postWebhook(t, w.account, webhookPayload(w.account, { statuses: [{ id: 'wamid.NUNCA', status: 'read', timestamp: String(Math.floor(Date.now() / 1000)), recipient_id: '5511991110003' }] }));
+    await t.jobs.drain();
+    const attempts = t.jobs.sent.filter((j) => j.name === WHATSAPP_JOBS.webhook);
+    expect(attempts.map((j) => (j.data as { statusRetry?: number }).statusRetry ?? 0)).toEqual([0, 1, 2, 3]);
+    expect(attempts.slice(1).map((j) => j.opts.startAfter)).toEqual([3, 15, 60]);
+
+    t.jobs.reset();
+    const old = String(Math.floor((Date.now() - 60 * 60 * 1000) / 1000));
+    await postWebhook(t, w.account, webhookPayload(w.account, { statuses: [{ id: 'wamid.ANTIGO', status: 'read', timestamp: old, recipient_id: '5511991110003' }] }));
+    await t.jobs.drain();
+    expect(t.jobs.sent.filter((j) => j.name === WHATSAPP_JOBS.webhook)).toHaveLength(1);
+  });
+
   it('attachments: one Meta message per file, caption on a single image, WebP converted to JPEG, PDF as document; aggregate status = least advanced part', async () => {
     const w = await waWorld(t);
     const conversationId = await openWindow(t, w);

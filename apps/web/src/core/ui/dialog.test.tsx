@@ -3,20 +3,24 @@ import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { Dialog } from './Dialog';
+import { Sheet } from './Sheet';
 
 /**
- * Dialogs are opened by state (no Radix `Trigger`), often mounted only while open. Closing one
+ * Dialogs and sheets are opened by state (no Radix `Trigger`), often mounted only while open. Closing one
  * must give the focus back to the control that opened it (keyboard and screen-reader users),
  * not drop it on <body>.
  */
-function Harness({ unmountWhenClosed }: { unmountWhenClosed: boolean }) {
+type Kind = 'dialog' | 'sheet';
+
+function Harness({ unmountWhenClosed, kind = 'dialog' }: { unmountWhenClosed: boolean; kind?: Kind }) {
   const [open, setOpen] = useState(false);
+  const Modal = kind === 'sheet' ? Sheet : Dialog;
   const dialog = (
-    <Dialog open={open} onOpenChange={setOpen} title="Enviar modelo">
+    <Modal open={open} onOpenChange={setOpen} title="Enviar modelo">
       <button type="button" onClick={() => setOpen(false)}>
         Fechar aqui
       </button>
-    </Dialog>
+    </Modal>
   );
   return (
     <>
@@ -28,14 +32,14 @@ function Harness({ unmountWhenClosed }: { unmountWhenClosed: boolean }) {
   );
 }
 
-describe('Dialog focus', () => {
+describe.each<Kind>(['dialog', 'sheet'])('%s focus', (kind) => {
   it.each([
     ['kept mounted', false],
     ['mounted only while open', true],
   ])('returns the focus to the opener on close (%s)', async (_label, unmountWhenClosed) => {
     render(
       <I18nProvider modules={[]}>
-        <Harness unmountWhenClosed={unmountWhenClosed} />
+        <Harness unmountWhenClosed={unmountWhenClosed} kind={kind} />
       </I18nProvider>,
     );
     const opener = screen.getByRole('button', { name: 'Abrir' });
@@ -53,7 +57,7 @@ describe('Dialog focus', () => {
   it('closing with Escape also returns the focus', async () => {
     render(
       <I18nProvider modules={[]}>
-        <Harness unmountWhenClosed />
+        <Harness unmountWhenClosed kind={kind} />
       </I18nProvider>,
     );
     const opener = screen.getByRole('button', { name: 'Abrir' });

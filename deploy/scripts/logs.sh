@@ -8,6 +8,8 @@
 #   ./deploy/scripts/logs.sh caddy           # proxy/HTTPS (certificados, 502...)
 #   ./deploy/scripts/logs.sh db              # Postgres
 #   ./deploy/scripts/logs.sh app -n 500      # últimas 500 linhas
+#   ./deploy/scripts/logs.sh app -n all --no-follow | grep '"integration"'
+#                                            # desde a subida (integrações ativas)
 #   ./deploy/scripts/logs.sh app --since 1h  # última hora
 #   ./deploy/scripts/logs.sh app --no-follow # imprime e sai
 #
@@ -28,7 +30,7 @@ SHOW_STATUS=0
 services=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    -n|--tail) [ "$#" -ge 2 ] || die "$1 requer um número"; TAIL="$2"; shift ;;
+    -n|--tail) [ "$#" -ge 2 ] || die "$1 requer um número (ou all)"; TAIL="$2"; shift ;;
     --since) [ "$#" -ge 2 ] || die "--since requer um valor (ex.: 30m, 2h)"; SINCE="$2"; shift ;;
     --no-follow) FOLLOW=0 ;;
     --status) SHOW_STATUS=1 ;;

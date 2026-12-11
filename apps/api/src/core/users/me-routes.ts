@@ -8,6 +8,7 @@ import { AppError, Errors } from '../http/errors.js';
 import { requireAuth } from '../http/guards.js';
 import type { ZodFastifyInstance } from '../modules/types.js';
 import { emitPhoneChanged, phoneColumns } from './phone.js';
+import { perUserRateLimit } from '../http/rate-limit.js';
 
 /** Own profile (`/api/me`) and password change (`/api/me/password`). */
 export async function meRoutes(app: ZodFastifyInstance): Promise<void> {
@@ -57,7 +58,7 @@ export async function meRoutes(app: ZodFastifyInstance): Promise<void> {
     '/api/me/password',
     {
       onRequest: requireAuth,
-      config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+      config: { rateLimit: perUserRateLimit('me-password', 10, '1 minute') },
       schema: { body: ChangePasswordBodySchema, response: { 200: OkResponseSchema } },
     },
     async (request) => {

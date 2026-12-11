@@ -34,7 +34,7 @@ describe('patient.summary slot', () => {
     });
     const pending = await screen.findByText('Hemograma e coagulograma');
     expect(pending.tagName).toBe('DD');
-    expect(pending).toHaveClass('text-accent');
+    expect(pending).toHaveClass('text-accent-ink');
     expect(pending).not.toHaveClass('text-text');
     const surgery = screen.getByText('A definir');
     expect(surgery).toHaveClass('text-text-muted');

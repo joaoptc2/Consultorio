@@ -27,9 +27,19 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "5"
 
+# Segurança dos containers (docs/DECISIONS.md SC2; conferido por
+# .github/scripts/check-deploy-security.sh): nenhum processo ganha privilégios novos
+# (setuid) e cada serviço fica só com as capabilities de que precisa.
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+
 services:
   db:
-    image: postgres:16
+    # Imagens base: Docker Hub por padrão. Se o servidor receber "429 Too Many
+    # Requests", use um espelho no deploy/.env (veja docs/DEPLOY-HOSTINGER.md):
+    #   POSTGRES_IMAGE=public.ecr.aws/docker/library/postgres:16
+    image: ${POSTGRES_IMAGE:-postgres:16}
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-jornada}
@@ -46,13 +56,24 @@ services:
     shm_size: 256mb
     stop_grace_period: 30s
     logging: *default-logging
-    # Sem "ports": o Postgres só é acessível pelos outros serviços.
+    <<: *hardening
+    # O entrypoint do Postgres ajusta o dono da pasta de dados e troca para o usuário
+    # "postgres" (gosu): só essas capabilities.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    # Sem "ports" e só na rede "backend" (interna, sem internet): o Postgres só é
+    # acessível pela aplicação — nem o Caddy chega nele.
+    networks: [backend]
 
   app:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-    image: jornada-app:latest
+      args:
+        #   NODE_IMAGE=public.ecr.aws/docker/library/node:22-bookworm-slim
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-bookworm-slim}
+    # Nome da imagem construída. Os scripts de deploy leem este valor do Compose.
+    image: ${JORNADA_APP_IMAGE:-jornada-app:latest}
     restart: unless-stopped
     init: true
     env_file:
@@ -76,9 +97,15 @@ services:
       - "3000"
     stop_grace_period: 30s
     logging: *default-logging
+    <<: *hardening
+    # Roda como "node" (Dockerfile) e não precisa de nenhuma capability.
+    cap_drop: [ALL]
+    # "edge": Caddy → app (e saída para Google, WhatsApp, SMTP, push); "backend": app → db.
+    networks: [edge, backend]
 
   caddy:
-    image: caddy:2
+    #   CADDY_IMAGE=public.ecr.aws/docker/library/caddy:2
+    image: ${CADDY_IMAGE:-caddy:2}
     restart: unless-stopped
     depends_on:
       app:
@@ -98,6 +125,16 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     logging: *default-logging
+    <<: *hardening
+    # Só abrir as portas 80/443.
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    networks: [edge]
+
+networks:
+  edge:
+  backend:
+    internal: true # sem saída para a internet
 
 volumes:
   pgdata:

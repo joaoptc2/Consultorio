@@ -92,7 +92,7 @@ export function BusinessHoursEditor({ value, onChange, errors, disabled }: Busin
                         ) : null}
                       </div>
                       {error ? (
-                        <p id={errorId} className="text-[0.8125rem] font-medium text-danger">
+                        <p id={errorId} className="text-[0.8125rem] font-medium text-danger-ink">
                           {error}
                         </p>
                       ) : null}

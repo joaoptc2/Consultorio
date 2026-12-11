@@ -1,9 +1,10 @@
 import * as RadixDialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
-import { type ReactNode, useRef } from 'react';
+import type { ReactNode } from 'react';
 import { useT } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { Button, type ButtonVariant } from './Button';
+import { useReturnFocus } from './useReturnFocus';
 
 export interface DialogProps {
   open: boolean;
@@ -21,9 +22,8 @@ const sizes = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl' } as const;
 /** Centered modal dialog (Radix). */
 export function Dialog({ open, onOpenChange, title, description, children, footer, size = 'md', className }: DialogProps) {
   const t = useT();
-  // No Radix `Trigger` here (dialogs are opened by state), so Radix would return focus to a null
-  // trigger — i.e. to <body> — on close. Remember what had focus when it opened and give it back.
-  const returnFocusRef = useRef<HTMLElement | null>(null);
+  // Opened by state (no Radix `Trigger`): give the focus back to the opener on close.
+  const returnFocus = useReturnFocus();
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
@@ -36,17 +36,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
             className,
           )}
           {...(description ? {} : { 'aria-describedby': undefined })}
-          onOpenAutoFocus={() => {
-            const active = document.activeElement;
-            returnFocusRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
-          }}
-          onCloseAutoFocus={(event) => {
-            const target = returnFocusRef.current;
-            returnFocusRef.current = null;
-            if (!target?.isConnected) return;
-            event.preventDefault();
-            target.focus();
-          }}
+          {...returnFocus}
         >
           <div className="flex items-start justify-between gap-4 px-6 pb-2 pt-6">
             <div className="min-w-0">

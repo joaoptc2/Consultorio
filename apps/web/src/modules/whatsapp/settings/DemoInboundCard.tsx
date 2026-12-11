@@ -77,7 +77,7 @@ export function DemoInboundCard() {
           <div className="flex flex-col gap-1">
             <PatientSearch value={patient} onChange={setPatient} disabled={simulate.isPending} />
             {patient ? <p className="text-[0.8125rem] text-text-muted">{t('whatsapp.demo.selected', { name: patient.name })}</p> : null}
-            {errors.patient ? <p className="text-[0.8125rem] font-medium text-danger">{errors.patient}</p> : null}
+            {errors.patient ? <p className="text-[0.8125rem] font-medium text-danger-ink">{errors.patient}</p> : null}
           </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">

@@ -50,10 +50,10 @@ describe('chat — external channel UI', () => {
     const sent = await screen.findByRole('img', { name: 'Enviada pelo WhatsApp' });
     expect(sent.className).toContain('text-text-muted');
     expect(screen.getByRole('img', { name: 'Entregue no WhatsApp' }).className).toContain('text-text-muted');
-    expect(screen.getByRole('img', { name: 'Lida no WhatsApp' }).className).toContain('text-info');
+    expect(screen.getByRole('img', { name: 'Lida no WhatsApp' }).className).toContain('text-info-ink');
 
     const failed = container.querySelector('[data-delivery="failed"]')!;
-    expect(failed.className).toContain('text-danger');
+    expect(failed.className).toContain('text-danger-ink');
     expect(failed.textContent).toContain('Falhou');
     // The reason and the Meta code reach screen readers too, not only the tooltip.
     const failedText = 'Falha no envio pelo WhatsApp. A mensagem continua no app do paciente. Motivo: Re-engagement message (código 131047).';
@@ -201,6 +201,38 @@ describe('chat — external channel UI', () => {
     for (const el of wrappers) expect(el.className).toContain('empty:hidden');
   });
 
+  // PW10: at 375px “Responder como Ana · Atendimento” was cut mid-word in the field; phones show a
+  // short placeholder while the field keeps the full name for screen readers.
+  it('shows a short composer placeholder on phones and keeps the full accessible name', async () => {
+    const media = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({ matches: query.includes('max-width: 39.999rem'), media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList,
+    );
+    try {
+      renderChat(<InboxPage />, {
+        role: 'staff',
+        path: `/painel/mensagens/${IDS.conversation}`,
+        pattern: '/painel/mensagens/*',
+        routes: threadRoutes(detail({ channel: 'app' }), []),
+      });
+      const input = await screen.findByRole('textbox', { name: 'Responder como Ana · Atendimento' });
+      expect(input).toHaveAttribute('placeholder', 'Responder…');
+    } finally {
+      media.mockRestore();
+    }
+  });
+
+  it('shows the full “Responder como …” placeholder on wider screens', async () => {
+    renderChat(<InboxPage />, {
+      role: 'staff',
+      path: `/painel/mensagens/${IDS.conversation}`,
+      pattern: '/painel/mensagens/*',
+      routes: threadRoutes(detail({ channel: 'app' }), []),
+    });
+    const input = await screen.findByRole('textbox', { name: 'Responder como Ana · Atendimento' });
+    expect(input).toHaveAttribute('placeholder', 'Responder como Ana · Atendimento');
+  });
+
   it('has no app-only switch in a WhatsApp conversation when the WhatsApp module is off', async () => {
     const posted: unknown[] = [];
     renderChat(<InboxPage />, {
@@ -215,6 +247,44 @@ describe('chat — external channel UI', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(posted[0]).not.toHaveProperty('via');
+  });
+
+  it('PW6: has no app-only switch when the channel module reports it is not connected (generic, via bootstrap settings)', async () => {
+    const whatsappModule: WebModuleDefinition = { key: 'whatsapp' };
+    const render = (settings: Record<string, unknown>) =>
+      renderChat(<InboxPage />, {
+        role: 'staff',
+        path: `/painel/mensagens/${IDS.conversation}`,
+        pattern: '/painel/mensagens/*',
+        routes: threadRoutes(detail({ channel: 'whatsapp' }), []),
+        extraModules: [whatsappModule],
+        moduleSettings: { whatsapp: settings },
+      });
+    const off = render({ connected: false });
+    await screen.findByRole('textbox', { name: 'Responder como Ana · Atendimento' });
+    expect(screen.queryByRole('switch', { name: /^Responder só pelo app/ })).not.toBeInTheDocument();
+    off.unmount();
+    // Connected, or a channel module that does not report it: the switch stays.
+    for (const settings of [{ connected: true }, {}]) {
+      const view = render(settings);
+      expect(await screen.findByRole('switch', { name: /^Responder só pelo app/ })).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it('PW5: the app-only switch keeps its description for assistive tech but shows it only from sm up', async () => {
+    renderChat(<InboxPage />, {
+      role: 'staff',
+      path: `/painel/mensagens/${IDS.conversation}`,
+      pattern: '/painel/mensagens/*',
+      routes: threadRoutes(detail({ channel: 'whatsapp' }), []),
+      extraModules: [{ key: 'whatsapp' }],
+    });
+    const toggle = await screen.findByRole('switch', { name: /^Responder só pelo app/ });
+    expect(toggle).toHaveAccessibleDescription('A resposta fica no app do paciente, com notificação, e não vai pelo WhatsApp.');
+    const description = screen.getByText('A resposta fica no app do paciente, com notificação, e não vai pelo WhatsApp.');
+    expect(description.className).toMatch(/\bsr-only\b/);
+    expect(description.className).toMatch(/\bsm:not-sr-only\b/);
   });
 
   it('has no app-only switch in app conversations', async () => {

@@ -1,4 +1,4 @@
-import type { TenantPublic } from '@jornada/shared';
+import { DEFAULT_UPLOAD_MAX_MB, type TenantPublic } from '@jornada/shared';
 import { type ReactNode, createContext, useContext } from 'react';
 import type { AppBootstrap } from './bootstrap';
 
@@ -33,4 +33,9 @@ export function useTenantOrNull(): TenantPublic | null {
 /** Tenant timezone (IANA), default America/Sao_Paulo in platform mode. */
 export function useTimezone(): string {
   return useContext(BootstrapContext)?.tenant?.timezone ?? 'America/Sao_Paulo';
+}
+
+/** Upload limit in MB the server enforces (`UPLOAD_MAX_MB` from the bootstrap), else the default. */
+export function useUploadMaxMb(): number {
+  return useContext(BootstrapContext)?.uploads?.maxMb ?? DEFAULT_UPLOAD_MAX_MB;
 }

@@ -94,16 +94,25 @@ describe('chat — demo seed', () => {
     expect(bell[0]).toMatchObject({ type: 'chat.message', title: 'Dr. Samir Fádels', url: '/mensagens', readAt: null });
   });
 
-  it('shifts conversations that would end in the future (seed early in the morning)', async () => {
-    // Thursday 2026-12-10, 06:30 in São Paulo: Mariana's script (09:12 → 11:40) has not happened yet.
+  it('a conversation whose script has not happened yet today (seed early in the morning) keeps its business-hours times on the previous day', async () => {
+    // Thursday 2026-12-10, 06:30 in São Paulo: Mariana's script (09:12 → 11:05) has not happened yet.
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-10T09:30:00.000Z') });
     const { tenant, ids } = await demoTenant();
     await seed(tenant);
     const now = Date.now();
     const messages = await t.db.select().from(chatMessages).where(eq(chatMessages.tenantId, tenant.id)).orderBy(asc(chatMessages.createdAt));
     expect(messages.every((m) => m.createdAt.getTime() <= now - 2 * 60_000)).toBe(true);
+    // Same wall-clock times, on Wednesday (not squeezed into 04:37–06:28).
+    const local = (d: Date) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(d);
     const [mariana] = await t.db.select().from(chatConversations).where(eq(chatConversations.patientId, ids.mariana));
-    expect(mariana!.lastMessageAt!.getTime()).toBe(now - 2 * 60_000);
+    expect(local(mariana!.lastMessageAt!)).toBe('09/12, 11:05');
+    // Carla's last message (08:47) also moves to Wednesday: still inside the last 24 h.
+    const [carla] = await t.db.select().from(chatConversations).where(eq(chatConversations.patientId, ids.carla));
+    expect(local(carla!.lastMessageAt!)).toBe('09/12, 08:47');
+    expect(now - carla!.lastMessageAt!.getTime()).toBeLessThan(24 * 3_600_000);
+    // The bell of the doctor's unread message shows the message time, not the seed time.
+    const [bell] = await t.db.select().from(notifications).where(eq(notifications.userId, ids.mariana));
+    expect(local(bell!.createdAt)).toBe('09/12, 11:05');
     // Without the journey module Juliana's surgery is 6 days ahead (Wednesday).
     expect(messages.some((m) => m.body.includes('Que horas preciso chegar na quarta?'))).toBe(true);
     // The anesthetic evaluation is 3 days ahead (Sunday 13/12 here), moved to the previous working day,

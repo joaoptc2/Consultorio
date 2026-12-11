@@ -149,7 +149,8 @@ export function QuickRepliesCard() {
   return (
     <Card as="section" padding="lg" aria-labelledby="chat-quick-replies-title">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
+        {/* 16rem basis: on phones the button wraps below instead of squeezing the text into a column. */}
+        <div data-quick-replies-intro className="min-w-0 flex-[1_1_16rem]">
           <h3 id="chat-quick-replies-title" className="text-base font-bold leading-snug">
             {t('chat.quickReplies.title')}
           </h3>
@@ -219,7 +220,7 @@ export function QuickRepliesCard() {
                   <button
                     type="button"
                     onClick={() => setToDelete(reply)}
-                    className="flex size-10 items-center justify-center rounded-control text-text-muted hover:bg-danger-soft hover:text-danger"
+                    className="flex size-10 items-center justify-center rounded-control text-text-muted hover:bg-danger-soft hover:text-danger-ink"
                     aria-label={t('chat.quickReplies.delete', { title: reply.title })}
                   >
                     <Trash2 className="size-4" aria-hidden="true" />

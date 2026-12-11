@@ -320,8 +320,14 @@ Senha de todos: **`demo1234`**
 | | Pacientes | `luisa@aurora.demo`, `camila@aurora.demo`, `isabela@aurora.demo` |
 
 As datas da demonstração são relativas ao dia em que o seed roda (a cirurgia da Mariana fica sempre
-8 dias à frente). `pnpm db:seed --reset` apaga tudo e recria. Com `NODE_ENV=production` o seed só
-roda com `ALLOW_PRODUCTION_SEED=true` e usa senhas aleatórias (decisão FA5).
+8 dias à frente) e a atividade “de hoje” (conversas, exames enviados, confirmações) fica sempre em
+horário comercial no fuso da clínica, nunca no futuro: rodando de madrugada, ela aparece no dia anterior.
+`pnpm db:seed --reset` apaga tudo e recria; `--domain fadel=clinica.seudominio.com.br` (repetível; clínicas
+`fadel` e `aurora`) cadastra o domínio real de uma clínica de demonstração. Com `NODE_ENV=production` o seed só
+roda com `ALLOW_PRODUCTION_SEED=true`, usa uma senha aleatória (mostrada uma vez) e não cadastra os domínios
+`*.localhost` (decisão FA5). No servidor use `./deploy/scripts/demo-data.sh` (sem domínio próprio, as clínicas
+ficam em `*.<IP-com-hífens>.sslip.io`; com domínio: `--base seudominio.com.br` ou `--domain fadel=<domínio>`;
+`--help` lista as opções). No fim ele lista as contas de cada clínica (equipe e pacientes) e a senha.
 
 ### Comandos úteis
 
@@ -332,26 +338,40 @@ pnpm build                         # build de produção (web + api)
 pnpm --filter @jornada/api test    # só os testes da API
 DRIZZLE_SCOPE=journey pnpm --filter @jornada/api db:generate   # nova migração de um escopo
 .github/scripts/check-deploy-config.sh   # arquivos de deploy, como no CI (Docker para Compose/Caddy)
+.github/scripts/test-install-server.sh   # install-server.sh num Ubuntu 24.04 descartável (Docker)
 ```
 
 Módulo novo: o escopo de migração precisa ser registrado em `apps/api/drizzle.config.ts` (passo a passo
 em [`docs/MODULES.md`](docs/MODULES.md#como-criar-um-módulo-novo)).
 
-Imagem de produção local (opcional): `docker build -f deploy/Dockerfile -t jornada-app .`
+Imagem de produção local (opcional): `docker build -f deploy/Dockerfile -t jornada-app .` (sem
+`apt-get`; as imagens base podem vir de um espelho: `--build-arg NODE_IMAGE=mirror.gcr.io/library/node:22-bookworm-slim`).
 
 ---
 
 ## Produção
 
-O caminho recomendado é um **VPS Hostinger (KVM 2) com Ubuntu 24.04**, Docker Compose e Caddy:
+O caminho recomendado é um **VPS Hostinger com Ubuntu 24.04** (KVM 1 para testes, KVM 2 para
+produção), Docker Compose e Caddy. Repositório: <https://github.com/joaoptc2/Consultorio>.
+
+**Teste rápido numa VPS, sem domínio** (as clínicas de demonstração ficam em
+`*.<IP-com-hífens>.sslip.io`, com HTTPS de verdade):
 
 ```bash
-sudo bash deploy/scripts/install-server.sh        # uma vez, no servidor novo (como root)
-cp deploy/.env.example deploy/.env && nano deploy/.env
-./deploy/scripts/deploy.sh                        # build + subida + healthcheck
-./deploy/scripts/create-platform-admin.sh         # cria o seu acesso de operador
-./deploy/scripts/deploy.sh --no-pull              # depois de mudar o deploy/.env (confere antes de aplicar)
+# como root, no servidor novo
+curl -fsSL https://raw.githubusercontent.com/joaoptc2/Consultorio/main/deploy/scripts/install-server.sh -o install-server.sh
+bash install-server.sh
+# como deploy (ssh deploy@IP ou su - deploy)
+git clone https://github.com/joaoptc2/Consultorio.git ~/jornada && cd ~/jornada
+./deploy/scripts/init-env.sh --email voce@seudominio.com.br   # o SEU e-mail; cria o deploy/.env com os segredos
+./deploy/scripts/deploy.sh                                 # build + subida + healthcheck
+./deploy/scripts/demo-data.sh                              # clínicas Fadel e Aurora (senha mostrada no fim)
 ```
+
+**Com domínio próprio:** `./deploy/scripts/init-env.sh --email ... --host painel.seudominio.com.br`
+(registro DNS `A` apontando para o VPS), depois `deploy.sh` e
+`./deploy/scripts/create-platform-admin.sh` para criar o seu acesso de operador. Depois de mudar o
+`deploy/.env`: `./deploy/scripts/deploy.sh --no-pull` (confere o arquivo antes de aplicar).
 
 Passo a passo completo — DNS, HTTPS, Google Cloud, push, e-mail, backups, atualizações e solução
 de problemas — em [`docs/DEPLOY-HOSTINGER.md`](docs/DEPLOY-HOSTINGER.md).

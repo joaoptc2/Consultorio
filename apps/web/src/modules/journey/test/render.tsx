@@ -47,10 +47,13 @@ export interface RenderOptions {
   path?: string;
   /** `"GET /api/m/journey/me/current"` → JSON body (or a function returning one / a Response). */
   routes?: Routes;
+  /** Server upload limit sent in the bootstrap (`uploads.maxMb`); absent → the field is omitted. */
+  uploadMaxMb?: number;
 }
 
 export function renderJourney(ui: ReactNode, options: RenderOptions = {}) {
-  const { role = 'patient', permissions = [], name = 'Mariana Costa', path = '/', routes = {} } = options;
+  const { role = 'patient', permissions = [], name = 'Mariana Costa', path = '/', routes = {}, uploadMaxMb } = options;
+  const boot: AppBootstrap = uploadMaxMb === undefined ? bootstrap : { ...bootstrap, uploads: { maxMb: uploadMaxMb } };
   document.cookie = 'jr_s=1; path=/';
   const calls: { method: string; path: string; body: unknown }[] = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -86,8 +89,8 @@ export function renderJourney(ui: ReactNode, options: RenderOptions = {}) {
   client.setDefaultOptions({ queries: { retry: false } });
   const utils = render(
     <QueryClientProvider client={client}>
-      <TenantProvider bootstrap={bootstrap}>
-        <ModulesProvider registered={[journeyWebModule]} bootstrapModules={bootstrap.modules}>
+      <TenantProvider bootstrap={boot}>
+        <ModulesProvider registered={[journeyWebModule]} bootstrapModules={boot.modules}>
           <I18nProvider modules={[journeyWebModule]}>
             <ToastProvider>
               <MemoryRouter initialEntries={[path]}>

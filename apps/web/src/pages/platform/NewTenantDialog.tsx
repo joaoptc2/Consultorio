@@ -245,7 +245,7 @@ export function NewTenantDialog({ open, onOpenChange }: { open: boolean; onOpenC
               onChange={(e) => set('modules', toggleModule(form.modules, key, e.target.checked), 'modules')}
             />
           ))}
-          {errors.modules ? <p className="text-[0.8125rem] font-medium text-danger">{errors.modules}</p> : null}
+          {errors.modules ? <p className="text-[0.8125rem] font-medium text-danger-ink">{errors.modules}</p> : null}
         </fieldset>
 
         <div className="flex flex-col gap-4 rounded-input border border-border p-4">

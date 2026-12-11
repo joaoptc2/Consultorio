@@ -229,6 +229,23 @@ O convite do app (`jr_convite`) sai pela ficha da paciente: **Consentimento What
 bloco só aparece para quem pode convidar pacientes e quando a paciente já autorizou o WhatsApp; o envio ainda exige
 a opção **Permitir enviar o convite do app pelo WhatsApp** ligada, o modelo aprovado e uma paciente que ainda não
 criou o acesso (se faltar algo, o Jornada diz o quê). Cada envio gera um link novo e o anterior deixa de valer.
+Quando o servidor informa que o convite não sairia agora (`inviteAvailable: false`: opção desligada, modelo não
+aprovado, conta bloqueada ou paciente que já tem acesso), o bloco nem aparece. Servidores antigos, que não mandam
+essa informação, mantêm o comportamento de antes: o bloco aparece e o motivo vem ao enviar.
+
+Na conversa, a faixa do WhatsApp (janela de 24 h, consentimento) e a chave **Responder só pelo app** ocupam
+pouco espaço no celular: a explicação da faixa e o selo de consentimento ficam atrás do botão **Ver detalhes do
+WhatsApp**, e a descrição da chave só aparece da largura de tablet para cima (o leitor de tela lê as duas sempre).
+Os botões **Enviar modelo** e **Registrar consentimento** continuam visíveis. A chave some quando o número da
+clínica está desconectado (`connected: false` nas configurações públicas do módulo).
+
+Na caixa de Mensagens, a prévia de uma mensagem do sistema (cópia de um modelo enviado, lembrete, resposta
+automática) começa com **Clínica:**. A lista não sabe o tipo de cada mensagem; dentro da conversa, a resposta
+automática continua identificada como “Resposta automática”.
+
+O número da clínica aparece no mesmo formato dos telefones das pacientes (`+55 (11) 4000-1234`) em toda a
+interface; números de fora do Brasil ficam como a Meta mostra. Os campos dos modelos têm nomes em português
+(**Primeiro nome**, **Nome da clínica**, **Data**, **Hora**).
 
 ![Diálogo de modelo](screenshots/whatsapp/staff-template-dialog.png)
 
@@ -415,7 +432,10 @@ Embedded Signup). Aí a clínica conecta com um botão, sem criar app nem copiar
   `PUBLIC_BASE_URL_TEMPLATE` com `{domain}` no lugar do domínio, por exemplo `https://{domain}`). Só quando a
   clínica não tem nenhum domínio cadastrado ela cai em `https://PLATFORM_HOST`. Cadastre o domínio da clínica
   **antes** de conectar o número: se o domínio mudar depois, a URL muda e precisa ser colada de novo na Meta. O
-  proxy (Nginx) deve repassar o corpo cru e não pode bloquear `POST` grandes (até 3 MiB).
+  proxy deve repassar o corpo cru e não pode bloquear `POST` grandes (até 3 MiB); o Caddy de `deploy/` já faz
+  isso.
+- A Meta às vezes avisa “entregue” antes de o Jornada terminar de gravar o envio. Esses avisos são
+  reprocessados sozinhos (3 tentativas em até ~1 min e meio); não é preciso fazer nada.
 - Painel da plataforma (Plataforma → Clínicas → a clínica → Módulos → WhatsApp) mostra se a clínica conectou e
   qual número, sem acesso às credenciais.
 - **Demonstração**: o seed liga o WhatsApp da clínica `fadel` com uma conta de demonstração (gateway falso, status

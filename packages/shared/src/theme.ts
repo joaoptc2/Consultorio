@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isDarkColor } from './color.js';
+import { ensureContrast, isDarkColor } from './color.js';
 
 /**
  * White-label theme of a tenant.
@@ -259,6 +259,38 @@ export const EVENT_TEXT_COLORS = [
 
 export type EventTextColorId = (typeof EVENT_TEXT_COLORS)[number]['id'];
 
+/**
+ * Text-safe (“ink”) colors derived from the theme so small text stays WCAG AA (4.5:1) whatever
+ * colors a clinic picks: each is `fg` itself when it already reaches 4.5:1 on every listed
+ * background, otherwise `fg` moved just enough toward black/white (`ensureContrast`). Exposed as
+ * `--jr-<id in kebab-case>` (`--jr-warning-ink`, `--jr-text-muted-ink`) and mapped in Tailwind:
+ * tone texts use `text-<tone>-ink` (Notice, Badge, inline errors…), while `text-text-muted` already
+ * resolves to `--jr-text-muted-ink` (muted text over `surfaceMuted`: segmented controls, selected
+ * inbox rows, inputs). Tone colors stay untouched for backgrounds, borders and dots.
+ */
+export const INK_COLORS = [
+  { id: 'accentInk', fg: 'accent', bgs: ['accentSoft', 'surface', 'bg', 'surfaceMuted'] },
+  { id: 'successInk', fg: 'success', bgs: ['successSoft', 'surface', 'bg', 'surfaceMuted'] },
+  { id: 'warningInk', fg: 'warning', bgs: ['warningSoft', 'surface', 'bg', 'surfaceMuted'] },
+  { id: 'dangerInk', fg: 'danger', bgs: ['dangerSoft', 'surface', 'bg', 'surfaceMuted'] },
+  { id: 'infoInk', fg: 'info', bgs: ['infoSoft', 'surface', 'bg', 'surfaceMuted'] },
+  { id: 'textMutedInk', fg: 'textMuted', bgs: ['surface', 'bg', 'surfaceMuted'] },
+] as const satisfies readonly { id: string; fg: ThemeColorKey; bgs: readonly ThemeColorKey[] }[];
+
+export type InkColorId = (typeof INK_COLORS)[number]['id'];
+
+/** Minimum contrast of every ink color over its backgrounds (WCAG AA for normal-size text). */
+export const INK_MIN_CONTRAST = 4.5;
+
+/** The derived ink colors of a palette (see `INK_COLORS`). */
+export function themeInkColors(colors: Record<ThemeColorKey, string>): Record<InkColorId, string> {
+  const out = {} as Record<InkColorId, string>;
+  for (const spec of INK_COLORS) {
+    out[spec.id] = ensureContrast(colors[spec.fg], spec.bgs.map((bg) => colors[bg]), INK_MIN_CONTRAST);
+  }
+  return out;
+}
+
 export type CssVarName = `--jr-${string}`;
 export type ThemeCssVars = Record<CssVarName, string>;
 
@@ -273,6 +305,7 @@ function kebab(key: string): string {
  *
  * Produced variables:
  * - colors: `--jr-bg`, `--jr-surface`, `--jr-surface-muted`, `--jr-text-muted`, `--jr-primary-fg`, ...
+ * - derived text-safe colors (`INK_COLORS`): `--jr-accent-ink`, `--jr-warning-ink`, `--jr-text-muted-ink`, ...
  * - typography: `--jr-font-sans`, `--jr-font-heading`, `--jr-base-size`
  * - shape: `--jr-radius-card`, `--jr-radius-control`, `--jr-radius-input`
  * - wordmark: `--jr-wordmark-letter-spacing`, `--jr-wordmark-weight`, `--jr-wordmark-transform`
@@ -282,6 +315,9 @@ export function themeToCssVars(theme: ThemeConfig): ThemeCssVars {
   const vars: ThemeCssVars = {};
   for (const key of THEME_COLOR_KEYS) {
     vars[`--jr-${kebab(key)}`] = theme.colors[key];
+  }
+  for (const [id, value] of Object.entries(themeInkColors(theme.colors))) {
+    vars[`--jr-${kebab(id)}`] = value;
   }
   vars['--jr-font-sans'] = theme.typography.fontSans;
   vars['--jr-font-heading'] = theme.typography.fontHeading;

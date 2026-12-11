@@ -92,6 +92,12 @@ export interface PlatformSettingsPanelProps {
   settings: unknown;
   onChange(v: unknown): void;
   state?: Record<string, unknown> | null;
+  /**
+   * Field errors of the last refused save (API validation details mapped to setting keys, e.g.
+   * `{ optOutKeywords: 'Palavra muito longa' }`); cleared when the draft changes. Panels show them
+   * inline next to the field, merged with their own client-side validation.
+   */
+  errors?: Record<string, string>;
 }
 
 /** Props passed by the core to each slot (documented contract for module authors). */

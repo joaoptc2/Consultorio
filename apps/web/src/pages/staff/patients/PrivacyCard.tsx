@@ -76,7 +76,7 @@ export function PrivacyCard({ patient }: { patient: PatientDto }) {
         <ul className="mt-2 flex flex-col gap-1.5 text-[0.8125rem] text-text-muted">
           {state.consents.map((c) => (
             <li key={c.id} className="flex items-start gap-1.5">
-              <ShieldCheck className={c.revokedAt ? 'mt-0.5 size-4 shrink-0 text-text-muted' : 'mt-0.5 size-4 shrink-0 text-success'} aria-hidden="true" />
+              <ShieldCheck className={c.revokedAt ? 'mt-0.5 size-4 shrink-0 text-text-muted' : 'mt-0.5 size-4 shrink-0 text-success-ink'} aria-hidden="true" />
               <span>
                 {t('patient.privacy.consentLine', {
                   document: t(docLabel(c.documentKind)),
@@ -93,7 +93,7 @@ export function PrivacyCard({ patient }: { patient: PatientDto }) {
         <p className="mt-2 text-[0.8125rem] text-text-muted">{t('patient.privacy.noConsents')}</p>
       )}
       {state && state.pending.length > 0 && patient.status === 'active' ? (
-        <p className="mt-2 text-[0.8125rem] text-warning">
+        <p className="mt-2 text-[0.8125rem] text-warning-ink">
           {t('patient.privacy.pending', { documents: state.pending.map((k) => t(docLabel(k))).join(', ') })}
         </p>
       ) : null}
@@ -118,7 +118,7 @@ export function PrivacyCard({ patient }: { patient: PatientDto }) {
             {t('patient.privacy.export')}
           </Button>
           {patient.anonymizedAt ? null : (
-            <Button variant="ghost" leftIcon={UserX} fullWidth className="text-danger" onClick={() => setAnonymizing(true)}>
+            <Button variant="ghost" leftIcon={UserX} fullWidth className="text-danger-ink" onClick={() => setAnonymizing(true)}>
               {t('patient.privacy.anonymize')}
             </Button>
           )}

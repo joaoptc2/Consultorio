@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import type { ChatMessage } from '@jornada/shared';
+import { CHAT_DEFAULT_AUTO_REPLY, type ChatMessage } from '@jornada/shared';
 import { notifications, users } from '../../core/db/schema.js';
 import { defineModule } from '../../core/modules/types.js';
 import { type TestApp, buildTestApp } from '../../test/helpers.js';
@@ -146,7 +146,9 @@ describe('chat — service contract, jobs and events', () => {
   });
 
   it('auto reply respects business hours in the tenant time zone, the setting and staff answers', async () => {
-    const w = await chatWorld(t);
+    // The worlds have the auto-reply off by default (TEST_NO_AUTO_REPLY): turn the default text on.
+    const defaultReply = { settings: { outOfHoursAutoReply: CHAT_DEFAULT_AUTO_REPLY } };
+    const w = await chatWorld(t, defaultReply);
     const { conversationId, message } = await startConversation(t, w.patient, 'Oi');
     t.jobs.reset();
     const job = { tenantId: w.tenant.id, conversationId, messageId: message.id };
@@ -171,7 +173,7 @@ describe('chat — service contract, jobs and events', () => {
 
     // Different time zone: 21:30Z is 13:30 in Los Angeles (Wednesday) → inside.
     await t.db.update(chatConversations).set({ lastStaffMessageAt: null, autoReplyAt: null }).where(eq(chatConversations.id, conversationId));
-    const la = await chatWorld(t, { timezone: 'America/Los_Angeles' });
+    const la = await chatWorld(t, { ...defaultReply, timezone: 'America/Los_Angeles' });
     const laConv = await startConversation(t, la.patient);
     const laJob = { tenantId: la.tenant.id, conversationId: laConv.conversationId, messageId: laConv.message.id };
     expect(await chat.autoReply({ ...laJob, receivedAt: '2026-12-09T21:30:00.000Z' })).toBeNull();

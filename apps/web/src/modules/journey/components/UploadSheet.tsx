@@ -3,12 +3,12 @@
  * (images/PDF, several at once), previews, client-side checks, overall progress, then the caller
  * attaches the uploaded file ids (exam or guidance task).
  */
-import { DEFAULT_UPLOAD_MAX_MB } from '@jornada/shared';
 import { Camera, FileText, Paperclip, X } from 'lucide-react';
 import { type ChangeEvent, useEffect, useId, useRef, useState } from 'react';
 import { errorMessage, uploadFiles } from '@/core/api';
 import { useT } from '@/core/i18n';
 import { formatBytes } from '@/core/lib/format';
+import { useUploadMaxMb } from '@/core/tenant';
 import { cn } from '@/core/lib/cn';
 import { Button, IconButton, Notice, ProgressBar, Sheet } from '@/core/ui';
 import { CAMERA_ACCEPT, type FileProblem, UPLOAD_ACCEPT, isPreviewableImage, mimeOf, validateUpload } from '../lib/files';
@@ -42,6 +42,7 @@ let counter = 0;
 
 export function UploadSheet({ open, onOpenChange, title, description, purpose, patientId, maxFiles, onSubmit, submitLabel, hideCamera }: UploadSheetProps) {
   const t = useT();
+  const maxMb = useUploadMaxMb();
   const cameraId = useId();
   const filesId = useId();
   const [picked, setPicked] = useState<Picked[]>([]);
@@ -86,7 +87,7 @@ export function UploadSheet({ open, onOpenChange, title, description, purpose, p
     setPicked((prev) => [
       ...prev,
       ...list.map((file) => {
-        const problem = validateUpload(file, DEFAULT_UPLOAD_MAX_MB);
+        const problem = validateUpload(file, maxMb);
         counter += 1;
         return {
           key: `f${counter}`,
@@ -132,7 +133,7 @@ export function UploadSheet({ open, onOpenChange, title, description, purpose, p
   };
 
   const problemText = (problem: FileProblem) =>
-    problem === 'size' ? t('journey.upload.problem.size', { max: DEFAULT_UPLOAD_MAX_MB }) : problem === 'type' ? t('journey.upload.problem.type') : t('journey.upload.problem.empty');
+    problem === 'size' ? t('journey.upload.problem.size', { max: maxMb }) : problem === 'type' ? t('journey.upload.problem.type') : t('journey.upload.problem.empty');
 
   return (
     <Sheet
@@ -162,7 +163,7 @@ export function UploadSheet({ open, onOpenChange, title, description, purpose, p
                 busy && 'pointer-events-none opacity-50',
               )}
             >
-              <Camera className="size-6 text-accent" strokeWidth={1.75} aria-hidden="true" />
+              <Camera className="size-6 text-accent-ink" strokeWidth={1.75} aria-hidden="true" />
               {t('journey.upload.camera')}
               <input id={cameraId} type="file" accept={CAMERA_ACCEPT} capture="environment" className="sr-only" onChange={onPick} disabled={busy} />
             </label>
@@ -175,13 +176,13 @@ export function UploadSheet({ open, onOpenChange, title, description, purpose, p
               busy && 'pointer-events-none opacity-50',
             )}
           >
-            <Paperclip className="size-6 text-accent" strokeWidth={1.75} aria-hidden="true" />
+            <Paperclip className="size-6 text-accent-ink" strokeWidth={1.75} aria-hidden="true" />
             {t('journey.upload.files')}
             <input id={filesId} type="file" accept={UPLOAD_ACCEPT} multiple className="sr-only" onChange={onPick} disabled={busy} />
           </label>
         </div>
         <p className="text-[0.8125rem] leading-relaxed text-text-muted">
-          {t('journey.upload.hint', { max: DEFAULT_UPLOAD_MAX_MB })} {t.plural('journey.upload.limit', maxFiles)}
+          {t('journey.upload.hint', { max: maxMb })} {t.plural('journey.upload.limit', maxFiles)}
         </p>
 
         {picked.length > 0 ? (
@@ -193,7 +194,7 @@ export function UploadSheet({ open, onOpenChange, title, description, purpose, p
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{p.file.name}</span>
-                  <span className={cn('block text-[0.8125rem]', p.problem ? 'font-medium text-danger' : 'text-text-muted')}>
+                  <span className={cn('block text-[0.8125rem]', p.problem ? 'font-medium text-danger-ink' : 'text-text-muted')}>
                     {p.problem ? problemText(p.problem) : formatBytes(p.file.size)}
                   </span>
                 </span>

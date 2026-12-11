@@ -1,10 +1,11 @@
 import type { Permission } from '@jornada/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { ShieldAlert } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { ShieldAlert, WifiOff } from 'lucide-react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { coreQueryKeys } from '../api/queryClient';
 import { useT } from '../i18n/I18nProvider';
+import { useIsOnline } from '../pwa/offline';
 import { EmptyState, ErrorState, PageSpinner } from '../ui/feedback';
 import { useAuth } from './AuthProvider';
 import { usePlatformAuth } from './PlatformAuthProvider';
@@ -14,12 +15,29 @@ function FullPageSpinner() {
   return <PageSpinner className="min-h-dvh" />;
 }
 
-/** Session could not be verified (offline / server down): retry instead of a misleading login page. */
+/**
+ * Session could not be verified (offline / server down): retry instead of a misleading login page.
+ * Opening the installed app offline lands here (the SW serves the shell; `/api` is never cached),
+ * so it says the device is offline and retries by itself when the connection comes back.
+ */
 function SessionCheckFailed({ onRetry }: { onRetry: () => void }) {
   const t = useT();
+  const online = useIsOnline();
+  const retryRef = useRef(onRetry);
+  retryRef.current = onRetry;
+  useEffect(() => {
+    const retry = () => retryRef.current();
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, []);
   return (
     <div className="flex min-h-dvh items-center justify-center bg-bg px-6">
-      <ErrorState title={t('boot.error.title')} description={t('common.error.network')} onRetry={onRetry} />
+      <ErrorState
+        icon={online ? undefined : WifiOff}
+        title={t('boot.error.title')}
+        description={t(online ? 'common.error.network' : 'boot.offline.description')}
+        onRetry={onRetry}
+      />
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { requireAuth } from '../http/guards.js';
 import type { ZodFastifyInstance } from '../modules/types.js';
 import { getPatient } from '../patients/service.js';
 import { fileNameForMime } from './mime.js';
+import { perUserRateLimit } from '../http/rate-limit.js';
 
 const DownloadQuery = z.object({ download: z.enum(['1', 'true', '0', 'false']).optional() });
 
@@ -106,7 +107,7 @@ export async function fileRoutes(app: ZodFastifyInstance): Promise<void> {
     '/api/files',
     {
       onRequest: requireAuth,
-      config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+      config: { rateLimit: perUserRateLimit('files-upload', 60, '1 minute') },
       schema: { response: { 201: FileDtoSchema } },
     },
     async (request, reply) => {

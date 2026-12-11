@@ -20,6 +20,13 @@ import type { WhatsAppModuleOptions } from './runtime.js';
 import { type WhatsAppAccountRow, whatsappAccounts, whatsappContacts, whatsappTemplates } from './schema.js';
 import { TEMPLATE_LANGUAGE, templateDefinition } from './templates.js';
 
+/**
+ * Chat settings of the world unless `chatSettings` overrides them: no out-of-hours auto-reply, so a
+ * patient message never adds a system message (and an extra Meta send) just because the suite runs
+ * after 18h or on a weekend (same as `chatWorld`).
+ */
+const TEST_NO_AUTO_REPLY = { outOfHoursAutoReply: null } as const;
+
 export const BASE = '/api/m/whatsapp';
 export const APP_SECRET = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
 export const ACCESS_TOKEN = 'EAAG-test-token-0000000000000000000000001234';
@@ -95,7 +102,7 @@ export async function waWorld(
     ...(opts.domains ? { domains: opts.domains } : {}),
     modules: {
       journey: true,
-      chat: { enabled: true, settings: opts.chatSettings ?? {} },
+      chat: { enabled: true, settings: { ...TEST_NO_AUTO_REPLY, ...opts.chatSettings } },
       agenda: true,
       whatsapp: { enabled: true, settings: opts.settings ?? {} },
     },

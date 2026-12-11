@@ -282,7 +282,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               <img src={f.previewUrl} alt={f.file.name} className="size-16 rounded-[min(0.75rem,var(--jr-radius-input))] border border-border object-cover" />
             ) : (
               <div className="flex h-16 w-44 items-center gap-2 rounded-[min(0.75rem,var(--jr-radius-input))] border border-border bg-surface-muted px-2.5">
-                <FileText className="size-5 shrink-0 text-accent" aria-hidden="true" />
+                <FileText className="size-5 shrink-0 text-accent-ink" aria-hidden="true" />
                 <span className="min-w-0">
                   <span className="block truncate text-xs font-semibold">{f.file.name}</span>
                   <span className="block text-[0.6875rem] text-text-muted">{formatBytes(f.file.size)}</span>
@@ -305,9 +305,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const feedback =
     fileError || length > COUNTER_FROM ? (
       <div className="mb-2 flex items-center justify-between gap-3 px-1 text-xs" aria-live="polite">
-        <span className="font-medium text-danger">{fileError}</span>
+        <span className="font-medium text-danger-ink">{fileError}</span>
         {length > COUNTER_FROM ? (
-          <span className={cn('tabular-nums', tooLong ? 'font-semibold text-danger' : 'text-text-muted')}>
+          <span className={cn('tabular-nums', tooLong ? 'font-semibold text-danger-ink' : 'text-text-muted')}>
             {t('chat.composer.counter', { count: length.toLocaleString('pt-BR'), max: CHAT_MESSAGE_MAX_LENGTH.toLocaleString('pt-BR') })}
           </span>
         ) : null}

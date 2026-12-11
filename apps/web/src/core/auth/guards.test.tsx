@@ -1,6 +1,6 @@
 import { defaultTheme } from '@jornada/shared';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '../api/queryClient';
@@ -116,6 +116,32 @@ describe('route guards', () => {
     renderAt('/conta');
     expect(await screen.findByRole('button', { name: 'Tentar novamente' })).toBeInTheDocument();
     expect(screen.queryByTestId('where')).not.toBeInTheDocument();
+  });
+
+  // PW9: opening the installed app offline lands here (the SW serves the shell, /api is never
+  // cached). The screen says the device is offline and opens the app by itself once it is back.
+  it('offline: says so and retries the session check when the connection comes back', async () => {
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    let offline = true;
+    const fetchMock = vi.fn(async () => {
+      if (offline) throw new TypeError('Failed to fetch');
+      return json(200, meResponse('patient'));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      renderAt('/conta');
+      expect(await screen.findByRole('button', { name: 'Tentar novamente' })).toBeInTheDocument();
+      expect(screen.getByText('Você está sem conexão. O app abre sozinho assim que a internet voltar.')).toBeInTheDocument();
+
+      offline = false;
+      onLine.mockReturnValue(true);
+      act(() => {
+        window.dispatchEvent(new Event('online'));
+      });
+      expect(await screen.findByText('área da paciente')).toBeInTheDocument();
+    } finally {
+      onLine.mockRestore();
+    }
   });
 
   it('renders the patient area for patients and redirects staff to /painel', async () => {

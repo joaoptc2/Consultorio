@@ -343,6 +343,43 @@ describe('whatsapp — consent, templates, reminders, invite, phone change, priv
     expect(await t.db.select().from(whatsappOptIns).where(eq(whatsappOptIns.patientId, invited.id))).toHaveLength(0);
   });
 
+  it('patient status: inviteAvailable is true only with the setting on, no app access, jr_convite approved, opt-in and an active account', async () => {
+    const w = await waWorld(t, { settings: { inviteViaWhatsapp: true } });
+    const invited = await t.factory.patient(w.tenant, { name: 'Bianca Rocha', phone: '11977776666', password: null });
+    const headers = await t.login(w.staff);
+    const status = async (patientId = invited.id) => {
+      const res = await t.app.inject({ method: 'GET', url: `${BASE}/patients/${patientId}`, headers });
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json() as { inviteAvailable?: boolean; templateBlockedReason: string | null };
+    };
+    // No opt-in on record yet.
+    expect(await status()).toMatchObject({ inviteAvailable: false, templateBlockedReason: 'consent_required' });
+    await t.app.inject({ method: 'POST', url: `${BASE}/patients/${invited.id}/consent`, headers, payload: { action: 'opt_in', method: 'paper', note: 'Ficha assinada' } });
+    expect((await status()).inviteAvailable).toBe(true);
+    // ...and the invite route agrees.
+    expect((await t.app.inject({ method: 'POST', url: `${BASE}/patients/${invited.id}/invite`, headers })).statusCode).toBe(202);
+
+    // Already has app access (active patient with a password): no invite.
+    await t.app.inject({ method: 'POST', url: `${BASE}/patients/${w.patient.id}/consent`, headers, payload: { action: 'opt_in', method: 'verbal', note: 'ok' } });
+    expect((await status(w.patient.id)).inviteAvailable).toBe(false);
+
+    // jr_convite not approved.
+    await t.db.update(whatsappTemplates).set({ status: 'PENDING' }).where(and(eq(whatsappTemplates.accountId, w.account.id), eq(whatsappTemplates.key, 'jr_convite')));
+    expect((await status()).inviteAvailable).toBe(false);
+    await t.db.update(whatsappTemplates).set({ status: 'APPROVED' }).where(and(eq(whatsappTemplates.accountId, w.account.id), eq(whatsappTemplates.key, 'jr_convite')));
+    expect((await status()).inviteAvailable).toBe(true);
+
+    // Setting off.
+    await t.core.modules.updateSettings(w.tenant.id, 'whatsapp', { inviteViaWhatsapp: false });
+    expect((await status()).inviteAvailable).toBe(false);
+    await t.core.modules.updateSettings(w.tenant.id, 'whatsapp', { inviteViaWhatsapp: true });
+    expect((await status()).inviteAvailable).toBe(true);
+
+    // Account not active (disconnected).
+    await t.app.inject({ method: 'DELETE', url: `${BASE}/account?confirm=DESCONECTAR`, headers: await t.login(w.admin) });
+    expect(await status()).toMatchObject({ inviteAvailable: false, templateBlockedReason: 'not_connected' });
+  });
+
   it('demo inbound simulator: demo accounts only; it lands in the chat like a webhook', async () => {
     const w = await waWorld(t, { mode: 'demo' });
     const headers = await t.login(w.staff);

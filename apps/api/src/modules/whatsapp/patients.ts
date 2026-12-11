@@ -1,9 +1,11 @@
 import { and, eq } from 'drizzle-orm';
 import {
+  type Role,
   WHATSAPP_STAFF_TEMPLATE_KEYS,
   type WhatsAppPatientStatus,
   type WhatsAppSettings,
   type WhatsAppSkipReason,
+  hasPermission,
   toE164,
 } from '@jornada/shared';
 import { patientProfiles, users } from '../../core/db/schema.js';
@@ -123,8 +125,31 @@ export async function deliveryContext(rt: WhatsAppRuntime, tenantId: string, pat
   return { account, settings, patient, contact, consent, phoneE164, to, window, connected, freeTextBlocked, templateBlocked };
 }
 
-/** `GET /patients/:id`: banner of the conversation (window, consent, templates the team can send). */
-export async function patientStatus(rt: WhatsAppRuntime, tenantId: string, patientId: string): Promise<WhatsAppPatientStatus> {
+/** The patient already created her app access (accepted an invite / has a password, or is active). */
+export async function hasAppAccess(rt: WhatsAppRuntime, tenantId: string, patientId: string): Promise<boolean> {
+  const [user] = await rt.ctx.db
+    .select({ passwordHash: users.passwordHash, status: users.status })
+    .from(users)
+    .where(and(eq(users.tenantId, tenantId), eq(users.id, patientId)))
+    .limit(1);
+  return !!user?.passwordHash || user?.status === 'active';
+}
+
+/** The viewer may send the app invite through WhatsApp (`POST /patients/:id/invite`). */
+export function canSendInvite(role: Role | null | undefined): boolean {
+  return hasPermission(role, 'patients.invite') && hasPermission(role, 'whatsapp.templates.send');
+}
+
+/**
+ * `GET /patients/:id`: banner of the conversation (window, consent, templates the team can send).
+ * `viewer` (the staff member asking) narrows `inviteAvailable` to what this person can do.
+ */
+export async function patientStatus(
+  rt: WhatsAppRuntime,
+  tenantId: string,
+  patientId: string,
+  viewer?: { role: Role },
+): Promise<WhatsAppPatientStatus> {
   const d = await deliveryContext(rt, tenantId, patientId);
   const rows = d.account
     ? await rt.ctx.db
@@ -133,6 +158,13 @@ export async function patientStatus(rt: WhatsAppRuntime, tenantId: string, patie
         .where(and(eq(whatsappTemplates.tenantId, tenantId), eq(whatsappTemplates.accountId, d.account.id)))
     : [];
   const statusByKey = new Map(rows.map((r) => [r.key, r.status]));
+  // Same conditions as `POST /patients/:id/invite` (the button shows only when the send will work).
+  const inviteAvailable =
+    d.settings.inviteViaWhatsapp &&
+    d.templateBlocked === null &&
+    statusByKey.get('jr_convite') === 'APPROVED' &&
+    (!viewer || canSendInvite(viewer.role)) &&
+    !(await hasAppAccess(rt, tenantId, patientId));
   // Options for the appointment reminder template (agenda service; the module may be off).
   const agenda = rt.ctx.services.get('agenda');
   const upcoming =
@@ -163,5 +195,6 @@ export async function patientStatus(rt: WhatsAppRuntime, tenantId: string, patie
     appointments: upcoming
       .filter((a) => a.status !== 'cancelled')
       .map((a) => ({ id: a.id, title: a.title, startsAt: a.startsAt, professionalName: a.professionalName })),
+    inviteAvailable,
   };
 }

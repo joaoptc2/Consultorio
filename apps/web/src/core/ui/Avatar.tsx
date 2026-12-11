@@ -16,7 +16,7 @@ const sizes: Record<AvatarSize, string> = {
 const tones: Record<AvatarTone, string> = {
   muted: 'bg-surface-muted text-text',
   primary: 'bg-primary text-primary-fg',
-  accent: 'bg-accent-soft text-accent',
+  accent: 'bg-accent-soft text-accent-ink',
   surface: 'border border-border bg-surface text-text',
 };
 

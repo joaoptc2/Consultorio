@@ -8,7 +8,7 @@ import { formatDateTime, formatRelative } from '@/core/lib/format';
 import { useTimezone } from '@/core/tenant';
 import { Badge, Button, Card, ConfirmDialog, CopyButton, Dialog, Input, Notice, useToast } from '@/core/ui';
 import { useDisconnectWhatsApp, useRegenerateVerifyToken, useTestWhatsApp } from '../hooks/queries';
-import { ACCOUNT_STATUS_TONE, isKnownNameStatus, qualityInfo, tierLimit } from '../lib/format';
+import { ACCOUNT_STATUS_TONE, clinicPhone, isKnownNameStatus, qualityInfo, tierLimit } from '../lib/format';
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -105,7 +105,7 @@ export function ConnectionCard({
             </Badge>
           ) : null}
         </Fact>
-        <Fact label={t('whatsapp.account.number')}>{account.displayPhoneNumber ?? '—'}</Fact>
+        <Fact label={t('whatsapp.account.number')}>{clinicPhone(account.displayPhoneNumber) || '—'}</Fact>
         <Fact label={t('whatsapp.account.quality')}>
           <Badge tone={quality.tone} size="sm">
             {t(`whatsapp.account.quality.${quality.key}`)}
@@ -214,7 +214,7 @@ function StatusLine({ ok, children }: { ok: boolean; children: ReactNode }) {
   const Icon = ok ? CircleCheck : CircleDashed;
   return (
     <li className="flex items-start gap-2 text-[0.875rem] leading-relaxed">
-      <Icon className={cn('mt-0.5 size-4 shrink-0', ok ? 'text-success' : 'text-text-muted')} aria-hidden="true" />
+      <Icon className={cn('mt-0.5 size-4 shrink-0', ok ? 'text-success-ink' : 'text-text-muted')} aria-hidden="true" />
       <span className={ok ? 'text-text' : 'text-text-muted'}>{children}</span>
     </li>
   );
@@ -281,7 +281,7 @@ export function WebhookCard({
               </code>
               <CopyButton value={revealedToken} size="sm" label={t('whatsapp.webhook.copyToken')} className="shrink-0" />
             </div>
-            <p className="text-[0.8125rem] font-medium text-warning">{t('whatsapp.webhook.tokenOnce')}</p>
+            <p className="text-[0.8125rem] font-medium text-warning-ink">{t('whatsapp.webhook.tokenOnce')}</p>
           </div>
         ) : (
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

@@ -26,22 +26,31 @@ node_modules
 **/.env
 **/.env.*
 !**/.env.example
-deploy/.env
-deploy/backups
 backups
+
+# deploy/: only the files the image uses. Everything else there (deploy/.env,
+# docker-compose.override.yml, backups, host scripts) never reaches the daemon,
+# and editing a host script does not invalidate the build cache.
+deploy/*
+!deploy/docker-entrypoint.sh
+!deploy/fonts
 # Local upload folders (dev). Listed explicitly so source folders named
 # "storage" are never excluded by accident.
 storage
 apps/api/storage
 
-# Logs and test artifacts
+# Logs, tests and test artifacts (the image build runs the typecheck and the
+# bundlers only; tests run in CI)
 *.log
 **/*.log
 playwright-report
 test-results
 **/playwright-report
 **/test-results
+**/*.test.ts
+**/*.test.tsx
 
-# Documentation and prototype assets are not needed to build the app
+# Documentation, screenshots and prototype assets are not needed to build the app
 docs
 README.md
+CLAUDE.md

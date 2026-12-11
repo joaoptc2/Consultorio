@@ -137,6 +137,20 @@ describe('normalizeBootstrap', () => {
     expect(data?.theme.brand.name).toBe('Plataforma');
   });
 
+  it('keeps a valid uploads.maxMb and drops an invalid one', () => {
+    const base = {
+      tenant: { id: '7f0f3a4e-8a39-4c55-9a0e-0e8f7d3c2b1a', slug: 'fadel', name: 'Fadel Clinic', timezone: 'America/Sao_Paulo' },
+      theme: {},
+      assets: { logoUrl: null, iconUrl: '/icons/icon-192.png?v=1' },
+      modules: [],
+      push: { publicKey: null },
+    };
+    expect(normalizeBootstrap({ ...base, uploads: { maxMb: 40 } })?.uploads).toEqual({ maxMb: 40 });
+    for (const uploads of [undefined, null, { maxMb: '40' }, { maxMb: 0 }, { maxMb: 2.5 }, 'x']) {
+      expect(normalizeBootstrap({ ...base, uploads })?.uploads, JSON.stringify(uploads)).toBeUndefined();
+    }
+  });
+
   it('accepts a neutral platform payload (tenant null) and rejects garbage', () => {
     expect(normalizeBootstrap({ tenant: null, theme: {} })?.tenant).toBeNull();
     expect(normalizeBootstrap({ tenant: { slug: 1 } })).toBeNull();

@@ -48,7 +48,7 @@ function HeaderPreview({ name, initials, hours, notice }: { name: string; initia
           <span className="block truncate text-[0.8125rem] leading-snug text-primary-fg/70">{hours || t('chat.settings.hours.noLabel')}</span>
         </span>
       </div>
-      {notice ? <p className="truncate bg-success-soft px-4 py-2 text-[0.8125rem] text-success">{notice}</p> : null}
+      {notice ? <p className="truncate bg-success-soft px-4 py-2 text-[0.8125rem] text-success-ink">{notice}</p> : null}
       <figcaption className="sr-only">{t('chat.settings.preview')}</figcaption>
     </figure>
   );
@@ -105,7 +105,7 @@ export function ChatSettingsFields({ value, onChange, errors = {}, clinicName, d
 
       <Section plain={plain} title={t('chat.settings.hours.title')} description={t('chat.settings.hours.description')}>
         <BusinessHoursEditor value={value.businessHours} onChange={(hours) => set('businessHours', hours)} errors={errors} disabled={disabled} />
-        {errors.businessHours ? <p className="text-[0.8125rem] font-medium text-danger">{errors.businessHours}</p> : null}
+        {errors.businessHours ? <p className="text-[0.8125rem] font-medium text-danger-ink">{errors.businessHours}</p> : null}
         <Input
           label={t('chat.settings.hours.label')}
           optional
@@ -192,7 +192,7 @@ export function ChatSettingsFields({ value, onChange, errors = {}, clinicName, d
               />
             ))}
           </div>
-          {errorUnder(errors, 'notifyRoles') ? <p className="mt-2 text-[0.8125rem] font-medium text-danger">{errorUnder(errors, 'notifyRoles')}</p> : null}
+          {errorUnder(errors, 'notifyRoles') ? <p className="mt-2 text-[0.8125rem] font-medium text-danger-ink">{errorUnder(errors, 'notifyRoles')}</p> : null}
         </fieldset>
       </Section>
     </div>

@@ -173,6 +173,7 @@ export const journeyMessages: Record<string, string> = {
   'journey.cases.sortedBySurgery': 'Ordenado pela data da cirurgia',
   'journey.cases.viewAll': 'Ver todos ({total})',
   'journey.cases.search': 'Buscar paciente ou procedimento',
+  'journey.cases.searchPlaceholder': 'Paciente ou procedimento',
   'journey.cases.col.patient': 'Paciente',
   'journey.cases.col.procedure': 'Procedimento',
   'journey.cases.col.surgery': 'Cirurgia',

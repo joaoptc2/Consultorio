@@ -30,5 +30,10 @@ export const BootstrapResponseSchema = z.object({
   }),
   modules: z.array(BootstrapModuleSchema),
   push: z.object({ publicKey: z.string().nullable() }),
+  /**
+   * Server upload limit (`UPLOAD_MAX_MB`), so the browser checks files against the same value the
+   * API and Caddy enforce. Optional: the web falls back to `DEFAULT_UPLOAD_MAX_MB`.
+   */
+  uploads: z.object({ maxMb: z.number().int().positive() }).optional(),
 });
 export type BootstrapResponse = z.infer<typeof BootstrapResponseSchema>;

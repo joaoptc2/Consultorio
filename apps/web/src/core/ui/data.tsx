@@ -20,7 +20,7 @@ export interface StatCardProps {
   className?: string;
 }
 
-const valueTones = { default: 'text-text', accent: 'text-accent', success: 'text-success', danger: 'text-danger' } as const;
+const valueTones = { default: 'text-text', accent: 'text-accent-ink', success: 'text-success-ink', danger: 'text-danger-ink' } as const;
 
 /**
  * KPI card of the staff dashboard (“Cirurgias na próxima semana / 4 / 2 com Dr. Samir…”).
@@ -70,7 +70,7 @@ export interface DateBlockProps {
 const dateVariants = {
   default: 'bg-surface-muted text-text',
   dark: 'bg-primary text-primary-fg',
-  accent: 'bg-accent-soft text-accent',
+  accent: 'bg-accent-soft text-accent-ink',
 } as const;
 
 /** Day + month block (“12 / DEZ”), in the tenant timezone. */

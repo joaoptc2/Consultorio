@@ -392,6 +392,8 @@ operador em `docs/WHATSAPP.md`; especificação em `docs/specs/whatsapp.md`.
 5. Configurações: se houver `clinicEditableSettings`, rotule cada chave em i18n (`<key>.settings.<chave>`) ou crie a
    página própria com `editsModuleSettings: true` (veja “Convenções de UI” abaixo). Na plataforma (clínica →
    Módulos), o formulário genérico é usado, a menos que o módulo forneça `platform.settingsPanel` (como chat e agenda).
+   O painel recebe `errors` (chave do ajuste → mensagem) quando a API recusa o “Salvar” e deve mostrá-los nos
+   campos, junto com as próprias validações (`{ ...errors, ...clientErrors }`).
 6. LGPD: se o módulo guarda dados de pacientes, implemente `exportPatientData` e `anonymizePatient` (e
    `purgeExpiredData`, se houver retenção) no `ApiModuleDefinition`; filtre sempre por `tenantId`.
 7. Ligue o módulo para um tenant em `/plataforma/clinicas/:id/modulos`.

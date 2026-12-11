@@ -118,7 +118,7 @@ export default function PatientChatPage() {
       </header>
 
       {notice ? (
-        <div className="flex shrink-0 items-center gap-2.5 bg-success-soft px-[1.125rem] py-2.5 text-[0.75rem] leading-[1.0625rem] text-success">
+        <div className="flex shrink-0 items-center gap-2.5 bg-success-soft px-[1.125rem] py-2.5 text-[0.75rem] leading-[1.0625rem] text-success-ink">
           <MessageCircle className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
           <p className="min-w-0">{notice}</p>
         </div>

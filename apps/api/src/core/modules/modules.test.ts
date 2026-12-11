@@ -244,6 +244,8 @@ describe('module mounting, guard and per-tenant state', () => {
       { key: 'chat', settings: { teamName: 'Equipe Teste' } },
     ]);
     expect(JSON.stringify(res.json())).not.toContain('segredo');
+    // The browser checks uploads against the same limit the API enforces (UPLOAD_MAX_MB).
+    expect(res.json().uploads).toEqual({ maxMb: t.core.env.UPLOAD_MAX_MB });
 
     await t.core.modules.setEnabled(tenant.id, 'chat', false);
     const after = await t.app.inject({ method: 'GET', url: '/api/public/bootstrap', headers: { host: tenant.host } });

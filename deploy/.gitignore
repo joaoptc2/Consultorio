@@ -1,0 +1,3 @@
+# Ajustes locais do servidor: os scripts carregam este arquivo automaticamente
+# (portas, espelhos de imagem, CA de proxy...). Nunca vai para o git.
+docker-compose.override.yml

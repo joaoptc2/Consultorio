@@ -206,21 +206,21 @@ export function AppointmentDetailPanel({ appointmentId, item, onClose, onEdit, o
         </InfoRow>
         {detail?.journey?.pendingLabel ? (
           <InfoRow label={t('agenda.detail.pending')}>
-            <span className="text-accent">{detail.journey.pendingLabel}</span>
+            <span className="text-accent-ink">{detail.journey.pendingLabel}</span>
           </InfoRow>
         ) : null}
         {appointment.location ? <InfoRow label={t('agenda.detail.location')}>{appointment.location.name}</InfoRow> : null}
       </dl>
 
       {appointment.status === 'cancelled' ? (
-        <div className="mt-4 rounded-input bg-danger-soft px-3.5 py-2.5 text-sm text-danger">
+        <div className="mt-4 rounded-input bg-danger-soft px-3.5 py-2.5 text-sm text-danger-ink">
           {appointment.cancelledAt ? <p className="font-semibold">{t('agenda.detail.cancelledAt', { when: formatDateTime(appointment.cancelledAt, timeZone) })}</p> : null}
           {appointment.cancelReason ? <p>{t('agenda.detail.cancelReason', { reason: appointment.cancelReason })}</p> : null}
         </div>
       ) : null}
 
       {request ? (
-        <div className="mt-4 rounded-input bg-warning-soft px-3.5 py-3 text-sm text-warning" role="status">
+        <div className="mt-4 rounded-input bg-warning-soft px-3.5 py-3 text-sm text-warning-ink" role="status">
           <p className="flex items-center gap-1.5 font-semibold">
             <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
             {t('agenda.detail.request.title')}
@@ -234,7 +234,7 @@ export function AppointmentDetailPanel({ appointmentId, item, onClose, onEdit, o
               </Button>
               <button
                 type="button"
-                className="inline-flex h-9 items-center justify-center rounded-control px-3.5 text-[0.8125rem] font-semibold text-danger outline-none transition-colors hover:bg-danger-soft focus-visible:ring-2 focus-visible:ring-danger"
+                className="inline-flex h-9 items-center justify-center rounded-control px-3.5 text-[0.8125rem] font-semibold text-danger-ink outline-none transition-colors hover:bg-danger-soft focus-visible:ring-2 focus-visible:ring-danger"
                 onClick={() => onCancel(appointment)}
               >
                 {t('agenda.detail.request.cancel')}
@@ -296,7 +296,7 @@ export function AppointmentDetailPanel({ appointmentId, item, onClose, onEdit, o
           {canWrite && active ? (
             <button
               type="button"
-              className="inline-flex h-11 w-full items-center justify-center rounded-control px-4 text-[0.8125rem] font-semibold text-danger outline-none transition-colors hover:bg-danger-soft focus-visible:ring-2 focus-visible:ring-danger"
+              className="inline-flex h-11 w-full items-center justify-center rounded-control px-4 text-[0.8125rem] font-semibold text-danger-ink outline-none transition-colors hover:bg-danger-soft focus-visible:ring-2 focus-visible:ring-danger"
               onClick={() => onCancel(appointment)}
             >
               {t('agenda.detail.cancel')}
@@ -314,7 +314,7 @@ export function AppointmentDetailPanel({ appointmentId, item, onClose, onEdit, o
               {t('agenda.detail.sync.pending')}
             </p>
           ) : appointment.sync.state === 'error' ? (
-            <p className="text-danger">{t('agenda.detail.sync.error', { error: appointment.sync.error ?? '' })}</p>
+            <p className="text-danger-ink">{t('agenda.detail.sync.error', { error: appointment.sync.error ?? '' })}</p>
           ) : null}
           {appointment.origin === 'google' ? <p>{t('agenda.detail.fromGoogle')}</p> : null}
         </div>

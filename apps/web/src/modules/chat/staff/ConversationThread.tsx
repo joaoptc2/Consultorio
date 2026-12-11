@@ -9,6 +9,7 @@ import { errorMessage } from '@/core/api';
 import { useAuth, useCurrentUser } from '@/core/auth';
 import { useT } from '@/core/i18n';
 import { cn } from '@/core/lib/cn';
+import { NARROW_QUERY, useMediaQuery } from '@/core/lib/media';
 import { Slot, useModuleEnabled, useModuleSettings } from '@/core/modules';
 import { useTimezone } from '@/core/tenant';
 import { Button, ConfirmDialog, EmptyState, Switch, useToast } from '@/core/ui';
@@ -99,10 +100,13 @@ export function ConversationThread({ conversation, variant, backTo, onShowPatien
   const [assignOpen, setAssignOpen] = useState(false);
   // “Responder só pelo app” (external-channel conversations), per conversation, not persisted.
   const [appOnlyFor, setAppOnlyFor] = useState<string | null>(null);
-  // The app-only switch only makes sense while the channel's module is on (otherwise every reply
-  // already stays in the app).
-  const channelModuleOn = useModuleEnabled(isModuleKey(conversation.channel) ? conversation.channel : 'chat');
-  const externalChannel = conversation.channel !== 'app' && channelModuleOn;
+  // The app-only switch only makes sense while the channel's module is on and connected (otherwise
+  // every reply already stays in the app). Generic: a channel module that reports
+  // `settings.connected === false` in the bootstrap (WhatsApp without a connected number) hides it.
+  const channelKey = isModuleKey(conversation.channel) ? conversation.channel : 'chat';
+  const channelModuleOn = useModuleEnabled(channelKey);
+  const channelConnected = useModuleSettings<{ connected?: unknown }>(channelKey).connected !== false;
+  const externalChannel = conversation.channel !== 'app' && channelModuleOn && channelConnected;
   const appOnly = externalChannel && appOnlyFor === conversation.id;
 
   const refetchThread = useCallback(() => {
@@ -204,7 +208,11 @@ export function ConversationThread({ conversation, variant, backTo, onShowPatien
     </RadixMenu.Root>
   ) : null;
 
-  const placeholder = t('chat.composer.replyAs', { name: replyAsLabel(user) });
+  // “Responder como Ana · Atendimento” is the field's name; on phones the field is too narrow to show
+  // it as a placeholder (it was cut mid-word), so a short one is shown there.
+  const replyAs = t('chat.composer.replyAs', { name: replyAsLabel(user) });
+  const narrow = useMediaQuery(NARROW_QUERY);
+  const placeholder = narrow ? t('chat.composer.replyShort') : replyAs;
 
   return (
     <section
@@ -290,12 +298,14 @@ export function ConversationThread({ conversation, variant, backTo, onShowPatien
       ) : null}
 
       {canReply && externalChannel && !patientDisabled ? (
-        <div className="shrink-0 border-t border-border bg-surface px-4 py-2 sm:px-5">
+        <div className="shrink-0 border-t border-border bg-surface px-4 py-1.5 sm:px-5 sm:py-2">
+          {/* Phones: one line (the hint stays as the switch's accessible description; the banner above says where replies go). */}
           <Switch
             checked={appOnly}
             onCheckedChange={(checked) => setAppOnlyFor(checked ? conversation.id : null)}
             label={t('chat.composer.appOnly')}
             description={t('chat.composer.appOnlyHint', { channel: t(`chat.channel.${conversation.channel}`) })}
+            descriptionFrom="sm"
           />
         </div>
       ) : null}
@@ -305,6 +315,7 @@ export function ConversationThread({ conversation, variant, backTo, onShowPatien
           ref={composerRef}
           variant="staff"
           placeholder={placeholder}
+          label={replyAs}
           allowAttachments={attachmentsAllowed && !patientDisabled}
           disabled={patientDisabled}
           disabledReason={patientDisabled ? t('chat.thread.patientDisabled') : undefined}

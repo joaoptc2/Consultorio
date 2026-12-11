@@ -65,7 +65,7 @@ export function AgendaSettingsFields({
                 );
               })}
             </div>
-            {errors.weekDays ? <p className="text-[0.8125rem] font-medium text-danger">{errors.weekDays}</p> : null}
+            {errors.weekDays ? <p className="text-[0.8125rem] font-medium text-danger-ink">{errors.weekDays}</p> : null}
           </fieldset>
 
           <div className="grid gap-4 sm:grid-cols-3">
@@ -119,7 +119,7 @@ export function AgendaSettingsFields({
                 );
               })}
             </div>
-            {errors.reminderHoursBefore ? <p className="text-[0.8125rem] font-medium text-danger">{errors.reminderHoursBefore}</p> : null}
+            {errors.reminderHoursBefore ? <p className="text-[0.8125rem] font-medium text-danger-ink">{errors.reminderHoursBefore}</p> : null}
           </fieldset>
 
           <Switch

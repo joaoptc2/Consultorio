@@ -8,6 +8,7 @@ import {
   type WhatsAppTemplateKey,
   fillWhatsAppTemplate,
   formatE164,
+  toE164,
 } from '@jornada/shared';
 import type { BadgeTone } from '@/core/ui';
 import { dateKey, firstName, formatDayMonth, formatTime } from '@/core/lib/format';
@@ -111,6 +112,18 @@ export function displayPhone(e164: string | null | undefined): string {
 }
 
 /**
+ * The clinic's WhatsApp number in the same format as patient numbers (“+55 (11) 4000-1234”):
+ * Meta sends `display_phone_number` in its own style (“+55 11 4000-1234”). Unparseable values are
+ * shown as they come.
+ */
+export function clinicPhone(display: string | null | undefined): string {
+  if (!display) return '';
+  const e164 = toE164(display);
+  // Brazilian numbers get the patient format; others keep Meta's readable grouping.
+  return e164?.startsWith('+55') ? formatE164(e164) : display;
+}
+
+/**
  * A phone number for running text that never breaks across lines: no-break spaces and a word
  * joiner after each hyphen (“+55 11 4000-1234” stays on one line in narrow cards).
  */
@@ -138,23 +151,43 @@ export function appointmentParams(startsAt: string, timeZone: string): { date: s
   return { date: `${get('day')}/${get('month')}`, time: `${get('hour')}:${get('minute')}` };
 }
 
+/** What each `{{n}}` of a catalog template holds (labels via `whatsapp.template.param.<id>`). */
+export type TemplateParamId = 'firstName' | 'clinicName' | 'date' | 'time';
+
+export const TEMPLATE_PARAM_IDS: Record<WhatsAppTemplateKey, readonly TemplateParamId[]> = {
+  jr_lembrete_compromisso: ['firstName', 'clinicName', 'date', 'time'],
+  jr_orientacoes_pendentes: ['firstName', 'clinicName'],
+  jr_nova_mensagem: ['firstName', 'clinicName'],
+  jr_convite: ['firstName', 'clinicName'],
+};
+
+/**
+ * Labels of a template's parameters in the UI language (`t()`, overridable per clinic). Catalog
+ * templates use `TEMPLATE_PARAM_IDS`; other templates keep the labels the API sent.
+ */
+export function templateParamLabels(key: string, t: (key: `whatsapp.template.param.${TemplateParamId}`) => string, fallback: readonly string[] = []): string[] {
+  return isCatalogKey(key) ? TEMPLATE_PARAM_IDS[key].map((id) => t(`whatsapp.template.param.${id}`)) : [...fallback];
+}
+
 /**
  * Preview of a catalog template as the patient will get it: parameters filled like the server does
- * (first name, brand, date/time of the chosen appointment); unknown values show their label.
+ * (first name, brand, date/time of the chosen appointment); unknown values show their label
+ * (`labels`, from `templateParamLabels`).
  */
 export function templatePreview(
   key: WhatsAppTemplateKey,
-  input: { patientName: string; brand: string; appointmentStartsAt?: string | null; timeZone: string },
+  input: { patientName: string; brand: string; appointmentStartsAt?: string | null; timeZone: string; labels: readonly string[] },
 ): { text: string; params: { label: string; value: string | null }[]; buttons: string[] } {
   const def = WHATSAPP_TEMPLATE_TEXTS[key];
+  const labels = def.params.map((fallback, i) => input.labels[i] ?? fallback);
   const values: (string | null)[] = [firstName(input.patientName) || null, input.brand || null];
   if (key === 'jr_lembrete_compromisso') {
     const p = input.appointmentStartsAt ? appointmentParams(input.appointmentStartsAt, input.timeZone) : null;
     values.push(p?.date ?? null, p?.time ?? null);
   }
   return {
-    text: fillWhatsAppTemplate(def.body, values, def.params),
-    params: def.params.map((label, i) => ({ label, value: values[i] ?? null })),
+    text: fillWhatsAppTemplate(def.body, values, labels),
+    params: labels.map((label, i) => ({ label, value: values[i] ?? null })),
     buttons: [...def.quickReplies, ...(def.urlButton ? [def.urlButton] : [])],
   };
 }
