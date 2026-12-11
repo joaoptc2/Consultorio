@@ -255,7 +255,7 @@ function TaskCard({ task, readOnly, onOpenReading, onOpenUpload }: { task: Journ
 function TasksSkeleton() {
   return (
     <div className="mt-5 flex flex-col gap-3" aria-busy="true">
-      <Skeleton className="h-[4.25rem] rounded-card" />
+      <Skeleton className="h-[4.25rem] rounded-card!" />
       {[0, 1, 2, 3].map((i) => (
         <Skeleton key={i} className="h-[5.25rem] rounded-card" />
       ))}

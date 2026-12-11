@@ -4,6 +4,7 @@ import { file } from '../test/fixtures';
 import { renderJourney } from '../test/render';
 import { FilePreview } from './FileViews';
 import { MetaParts } from './MetaParts';
+import { PhaseBadge } from './PhaseBadge';
 
 vi.mock('@/core/realtime', () => ({ useSocketEvent: () => undefined }));
 
@@ -18,6 +19,27 @@ describe('MetaParts', () => {
     const spans = container.querySelectorAll('p > span');
     expect(spans).toHaveLength(3);
     expect(spans[2]?.textContent).toBe('obrigatória');
+  });
+});
+
+describe('PhaseBadge', () => {
+  // `cn` does not merge Tailwind classes: an override of a Badge utility only applies when it is
+  // important, otherwise the Badge's own class wins by stylesheet order (regression: two-line pills
+  // rendered as stadiums with the Badge padding instead of the prototype's rounded rectangle).
+  const BADGE_UTILITIES = /^(rounded|px|py|leading|text-xs$|text-\[)/;
+
+  it.each(['regular', 'compact'] as const)('marks every %s geometry override important', (density) => {
+    render(<PhaseBadge phase={{ label: 'Pré · exames pendentes', tone: 'accent' }} density={density} />);
+    const classes = [...screen.getByText('Pré · exames pendentes').classList];
+    const overrides = classes.filter((c) => c.endsWith('!'));
+    expect(overrides.map((c) => c.split('-')[0])).toEqual(expect.arrayContaining(['rounded', 'px', 'py', 'text', 'leading']));
+    const badgeOwn = classes.filter((c) => BADGE_UTILITIES.test(c) && !c.endsWith('!'));
+    expect(badgeOwn.length).toBeGreaterThan(0);
+    for (const own of badgeOwn) {
+      const prefix = own.startsWith('text-') ? 'text-' : `${own.split('-')[0]}-`;
+      expect(overrides.some((c) => c.startsWith(prefix)), `${own} has no important override`).toBe(true);
+    }
+    expect(classes).toEqual(expect.arrayContaining(['bg-accent-soft', 'text-accent']));
   });
 });
 

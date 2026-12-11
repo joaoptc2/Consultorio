@@ -89,6 +89,7 @@ export const agendaMessages: Record<string, string> = {
   'agenda.staff.prevWeek': 'Semana anterior',
   'agenda.staff.nextWeek': 'Próxima semana',
   'agenda.staff.today': 'Hoje',
+  'agenda.staff.backToToday': 'Voltar para a semana atual',
   'agenda.staff.weekNav': 'Navegar entre semanas',
   'agenda.staff.prevDay': 'Dia anterior',
   'agenda.staff.nextDay': 'Próximo dia',

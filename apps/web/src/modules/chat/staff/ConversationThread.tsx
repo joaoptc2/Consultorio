@@ -1,4 +1,4 @@
-import type { ChatConversationDetail, ChatMessage } from '@jornada/shared';
+import type { ChatConversationDetail, ChatMessage, ChatPublicSettings } from '@jornada/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArchiveRestore, ArrowUpRight, ChevronLeft, Lock, type LucideIcon, MessagesSquare, MoreHorizontal, PanelRight, UserRoundCheck } from 'lucide-react';
 import * as RadixMenu from '@radix-ui/react-dropdown-menu';
@@ -8,6 +8,7 @@ import { errorMessage } from '@/core/api';
 import { useAuth, useCurrentUser } from '@/core/auth';
 import { useT } from '@/core/i18n';
 import { cn } from '@/core/lib/cn';
+import { useModuleSettings } from '@/core/modules';
 import { useTimezone } from '@/core/tenant';
 import { Button, ConfirmDialog, EmptyState, useToast } from '@/core/ui';
 import { chatKeys, staffConversationPath } from '../api';
@@ -82,6 +83,8 @@ export function ConversationThread({ conversation, variant, backTo, onShowPatien
   const toast = useToast();
   const queryClient = useQueryClient();
   const composerRef = useRef<ComposerHandle>(null);
+  // Clinic switch “allowAttachments” (public setting): the API refuses attachments when it is off.
+  const attachmentsAllowed = useModuleSettings<Partial<ChatPublicSettings>>('chat').allowAttachments !== false;
 
   const source = useMemo(() => staffThreadSource(conversation.id, conversation.patient.id), [conversation.id, conversation.patient.id]);
   const messagesQuery = useThreadMessages(source);
@@ -275,7 +278,7 @@ export function ConversationThread({ conversation, variant, backTo, onShowPatien
           ref={composerRef}
           variant="staff"
           placeholder={placeholder}
-          allowAttachments={!patientDisabled}
+          allowAttachments={attachmentsAllowed && !patientDisabled}
           disabled={patientDisabled}
           disabledReason={patientDisabled ? t('chat.thread.patientDisabled') : undefined}
           onSend={(body, files) => {

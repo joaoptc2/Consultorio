@@ -1,6 +1,8 @@
 import { CHAT_SOCKET_EVENTS, type ChatMessagePage } from '@jornada/shared';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { usePatientChatBadge } from '../badges';
 import { clearPendingMessages } from '../lib/pending';
 import { IDS, SAMIR, message, patientConversation } from '../test/fixtures';
 import { type SocketHandlers, emitTo, json, renderChat } from '../test/render';
@@ -157,6 +159,92 @@ describe('patient conversation (/mensagens)', () => {
       routes: { 'GET /api/m/chat/me/conversation': json(500, { error: { code: 'INTERNAL', message: 'Erro no servidor' } }) },
     });
     expect(await screen.findByRole('alert')).toHaveTextContent('Erro no servidor');
+  });
+});
+
+describe('patient chat cache across screens', () => {
+  /** Chat screen ↔ “Home” with the tab bar (and its badge hook) mounted, like the real shell. */
+  function TabBarHost() {
+    const badge = usePatientChatBadge();
+    return <p>Início · {badge ?? 0} não lidas</p>;
+  }
+  function Shell() {
+    const [chat, setChat] = useState(true);
+    return (
+      <>
+        <button type="button" onClick={() => setChat((v) => !v)}>
+          alternar
+        </button>
+        {chat ? <PatientChatPage /> : <TabBarHost />}
+      </>
+    );
+  }
+
+  // Regression: the thread stayed "fresh" (staleTime) after leaving the screen, so a team message
+  // received on Home was missing when the patient reopened Mensagens and was never marked read.
+  it('shows and marks read a team message that arrived while the patient was on another screen', async () => {
+    const late = message({ body: 'Chegou enquanto você estava no Início.', createdAt: new Date().toISOString() });
+    let unread = 0;
+    const { calls } = renderChat(<Shell />, {
+      path: '/mensagens',
+      routes: {
+        'GET /api/m/chat/me/conversation': () => patientConversation({ unreadCount: unread }),
+        'GET /api/m/chat/me/messages': () => (unread > 0 ? page([...page().items, late]) : page()),
+        'GET /api/m/chat/me/unread-count': () => ({ count: unread }),
+        'POST /api/m/chat/me/read': () => {
+          unread = 0;
+          return { conversationId: IDS.conversation, readAt: new Date().toISOString(), unreadCount: 0 };
+        },
+      },
+    });
+    await screen.findByText('Bom dia! Faço o hemograma amanhã.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'alternar' }));
+    expect(await screen.findByText('Início · 0 não lidas')).toBeInTheDocument();
+    unread = 1;
+    act(() => emitTo(socket.handlers, CHAT_SOCKET_EVENTS.message, { conversationId: IDS.conversation, message: late }));
+    expect(await screen.findByText('Início · 1 não lidas')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'alternar' }));
+    expect(await screen.findByText('Chegou enquanto você estava no Início.')).toBeInTheDocument();
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/m/chat/me/read')).toBe(true));
+  });
+});
+
+describe('patient chat refetch race', () => {
+  // Regression: a socket message applied while a refetch was in flight was wiped when that refetch
+  // (answered from an older snapshot) landed.
+  it('keeps a socket message that arrives while the thread is refetching', async () => {
+    const live = message({ body: 'Chegou durante a atualização.', createdAt: new Date().toISOString() });
+    let calls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { client } = renderChat(<PatientChatPage />, {
+      path: '/mensagens',
+      routes: {
+        ...ROUTES,
+        'GET /api/m/chat/me/messages': async () => {
+          calls += 1;
+          if (calls === 2) {
+            await gate; // snapshot taken before the message existed
+            return page();
+          }
+          return calls === 1 ? page() : page([...page().items, live]);
+        },
+        'POST /api/m/chat/me/read': { conversationId: IDS.conversation, readAt: new Date().toISOString(), unreadCount: 0 },
+      },
+    });
+    await screen.findByText('Bom dia! Faço o hemograma amanhã.');
+
+    act(() => void client.refetchQueries({ queryKey: ['chat', 'patient', 'messages'] }));
+    await waitFor(() => expect(calls).toBe(2));
+    act(() => emitTo(socket.handlers, CHAT_SOCKET_EVENTS.message, { conversationId: IDS.conversation, message: live }));
+    expect(await screen.findByText('Chegou durante a atualização.')).toBeInTheDocument();
+
+    await act(async () => release());
+    await waitFor(() => expect(calls).toBe(3));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(screen.getByText('Chegou durante a atualização.')).toBeInTheDocument();
   });
 });
 

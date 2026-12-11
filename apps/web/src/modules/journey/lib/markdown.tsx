@@ -23,11 +23,18 @@ export type Block =
   | { type: 'quote'; children: Inline[] }
   | { type: 'rule' };
 
-const SAFE_HREF = /^(https?:\/\/|mailto:|tel:|\/(?!\/))/i;
+const SAFE_HREF = /^(https?:\/\/|mailto:|tel:|\/(?![/\\]))/i;
+/**
+ * URL parsers drop tabs/newlines anywhere and treat `\` as `/` in http(s) URLs, so `/\evil.example`
+ * or `/<TAB>/evil.example` would become the protocol-relative `//evil.example` (an open redirect).
+ * Whitespace, control characters and backslashes are therefore refused outright.
+ */
+const UNSAFE_CHARS = /[\u0000-\u0020\u007f-\u009f\u00a0\u1680\u2000-\u200f\u2028\u2029\u202f\u205f\u3000\ufeff\\]/;
 
-/** Only http(s), mailto, tel and same-site absolute paths; anything else (javascript:, data:…) → null. */
+/** Only http(s), mailto, tel and same-site absolute paths; anything else (javascript:, data:, //host, /\host…) → null. */
 export function safeHref(href: string): string | null {
   const value = href.trim();
+  if (!value || UNSAFE_CHARS.test(value)) return null;
   return SAFE_HREF.test(value) ? value : null;
 }
 

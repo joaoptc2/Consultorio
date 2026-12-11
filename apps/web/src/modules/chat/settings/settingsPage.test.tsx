@@ -70,6 +70,9 @@ describe('chat settings (/painel/configuracoes/mensagens)', () => {
     expect(await screen.findByText('O fim deve ser depois do início')).toBeInTheDocument();
     expect(end).toHaveAttribute('aria-invalid', 'true');
     expect(puts).toEqual([]);
+    // The first invalid field gets the focus even where `scrollIntoView` does not exist (jsdom):
+    // this used to throw an uncaught TypeError from the animation frame.
+    await waitFor(() => expect(end).toHaveFocus());
   });
 
   it('maps server validation errors to the fields', async () => {

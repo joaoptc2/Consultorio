@@ -31,7 +31,7 @@ function CardTitle({ id, title, description, action }: { id: string; title: stri
   return (
     <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
-        <h2 id={id} className="text-[1.0625rem] font-bold text-text">
+        <h2 id={id} className="font-sans text-[1.0625rem] font-bold text-text">
           {title}
         </h2>
         <p className="mt-0.5 text-sm text-text-muted">{description}</p>

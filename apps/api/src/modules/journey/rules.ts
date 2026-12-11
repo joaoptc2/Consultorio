@@ -194,7 +194,7 @@ export function computeHeadline(c: RuleCase, phase: JourneyPhase): JourneyHeadli
 }
 
 /** Which task phase matters now: post once the surgery started (or the team set post_op). */
-export function currentTaskPhase(c: RuleCase, clock: Clock): JourneyTaskPhase {
+export function currentTaskPhase(c: Pick<RuleCase, 'status' | 'surgeryAt'>, clock: Clock): JourneyTaskPhase {
   if (c.status === 'post_op' || c.status === 'completed') return 'post';
   if (c.surgeryAt && clock.now.getTime() >= c.surgeryAt.getTime()) return 'post';
   return 'pre';
@@ -452,12 +452,27 @@ export function computeNextStep(
   return null;
 }
 
-/** Patient summary "Pendência": required exams to send, else overdue required tasks; null when nothing. */
-export function computePendingLabel(exams: readonly RuleExam[], tasks: readonly RuleTask[], clock: Clock): string | null {
-  const missing = summarizeExams(exams).missingRequired;
-  if (missing.length > 0) return namesSentence(missing);
+/**
+ * Patient summary "Pendência", consistent with the phase pill: required exams to send (only before
+ * the surgery and once past the evaluation — the exams are copied from the template at creation but
+ * are not due while the surgery is not even booked, and are moot afterwards), else overdue required
+ * tasks of the current task phase (a pre-op task never ticked must not haunt the post-op); null
+ * when nothing is pending.
+ */
+export function computePendingLabel(
+  c: Pick<RuleCase, 'status' | 'surgeryAt'>,
+  exams: readonly RuleExam[],
+  tasks: readonly RuleTask[],
+  clock: Clock,
+): string | null {
+  if (c.status === 'cancelled' || c.status === 'completed') return null;
+  const taskPhase = currentTaskPhase(c, clock);
+  if (taskPhase === 'pre' && c.status !== 'evaluation') {
+    const missing = summarizeExams(exams).missingRequired;
+    if (missing.length > 0) return namesSentence(missing);
+  }
   const overdue = [...tasks]
-    .filter((t) => t.required && isTaskOverdue(t, clock))
+    .filter((t) => t.phase === taskPhase && t.required && isTaskOverdue(t, clock))
     .sort((a, b) => a.dueAt!.getTime() - b.dueAt!.getTime() || a.order - b.order)
     .map((t) => t.title);
   return overdue.length > 0 ? namesSentence(overdue) : null;

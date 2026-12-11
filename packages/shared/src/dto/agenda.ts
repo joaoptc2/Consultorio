@@ -108,7 +108,10 @@ export const AGENDA_SOCKET_EVENTS = {
   appointment: 'agenda:appointment',
   /** A reschedule request was opened or resolved. Staff room. Payload `AgendaRescheduleSocketPayload`. */
   rescheduleRequest: 'agenda:reschedule-request',
-  /** Google sync state changed (connection, link, pull/push result). Staff room. Payload `AgendaSyncSocketPayload`. */
+  /**
+   * Google sync state changed (connection, link, pull/push result) or a pull added/changed/removed
+   * external busy blocks ("Ocupado"). Staff room. Payload `AgendaSyncSocketPayload`.
+   */
   sync: 'agenda:sync',
 } as const;
 

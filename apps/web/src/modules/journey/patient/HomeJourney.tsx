@@ -126,7 +126,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
       <dt className="text-[0.8125rem] text-primary-fg/70">{label}</dt>
-      <dd className="mt-1 break-words text-[0.9375rem] font-bold leading-snug">{children}</dd>
+      <dd className="mt-0.5 break-words text-[0.9375rem] font-bold leading-snug">{children}</dd>
     </div>
   );
 }
@@ -140,12 +140,12 @@ function HeroCard({ c }: { c: JourneyPatientCaseDto }) {
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <SectionLabel tone="inherit">{t('journey.hero.procedure')}</SectionLabel>
-          <h2 className="mt-2.5 break-words font-sans text-[1.25rem] font-bold leading-[1.2]">{c.procedureName}</h2>
-          {c.surgeon ? <p className="mt-2 text-[0.9375rem] text-primary-fg/75">{c.surgeon.name}</p> : null}
+          <h2 className="mt-1.5 break-words font-sans text-[1.25rem] font-bold leading-[1.2]">{c.procedureName}</h2>
+          {c.surgeon ? <p className="mt-1 text-[0.9375rem] text-primary-fg/75">{c.surgeon.name}</p> : null}
         </div>
         <CountdownBox c={c} />
       </div>
-      <dl className="mt-6 grid grid-cols-3 gap-3 border-t border-primary-fg/15 pt-[1.125rem]">
+      <dl className="mt-3.5 grid grid-cols-3 gap-3 border-t border-primary-fg/15 pt-3.5">
         <Fact label={t('journey.hero.date')}>{c.surgeryAt ? formatDayMonth(c.surgeryAt, tz) : t('journey.toBeDefined')}</Fact>
         <Fact label={t('journey.hero.admission')}>{c.admissionTime || '—'}</Fact>
         <Fact label={t('journey.hero.location')}>
@@ -310,13 +310,13 @@ function HomeSkeleton() {
         <Skeleton className="h-7 w-56" />
         <Skeleton className="h-7 w-36" />
       </div>
-      <Skeleton className="h-[12.5rem] rounded-card" />
-      <Skeleton className="h-44 rounded-card" />
+      <Skeleton className="h-[12.5rem] rounded-card!" />
+      <Skeleton className="h-44 rounded-card!" />
       <div className="flex flex-col gap-4">
         <Skeleton className="h-5 w-32" />
         {[0, 1, 2].map((i) => (
           <div key={i} className="flex gap-3.5">
-            <Skeleton className="size-6 rounded-full" />
+            <Skeleton className="size-6 rounded-full!" />
             <div className="flex flex-1 flex-col gap-1.5">
               <Skeleton className="h-4 w-2/3" />
               <Skeleton className="h-3.5 w-1/2" />

@@ -41,7 +41,7 @@ import type {
   PatientDto,
   PatientListResponse,
 } from '@jornada/shared';
-import { type QueryClient, keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, type QueryKey, keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, endpoints } from '@/core/api';
 import { type AppointmentRangeParams, agendaKeys, agendaPaths } from '../api';
 
@@ -57,6 +57,35 @@ export function invalidateStaffAgenda(qc: QueryClient): void {
   void qc.invalidateQueries({ queryKey: agendaKeys.patientRecordAll }, opts);
   void qc.invalidateQueries({ queryKey: agendaKeys.patientNextAll }, opts);
   void qc.invalidateQueries({ queryKey: agendaKeys.availabilityAll }, opts);
+}
+
+/** Cache entries captured before an optimistic change (restored as they were on error). */
+type CacheSnapshot = Array<[QueryKey, unknown]>;
+
+function restoreSnapshot(qc: QueryClient, snapshot: CacheSnapshot | undefined): void {
+  for (const [key, data] of snapshot ?? []) qc.setQueryData(key, data);
+}
+
+/**
+ * Optimistic change of one appointment in every team cache that lists it (week grid, "Hoje") and
+ * in its detail. `patch` returning null removes it from the lists (e.g. cancelled, which the
+ * list endpoints hide). Returns the previous data for rollback.
+ */
+async function patchStaffAppointment(
+  qc: QueryClient,
+  id: string,
+  patch: (appointment: AgendaAppointmentDto) => AgendaAppointmentDto | null,
+  detailPatch: (detail: AgendaAppointmentDetail) => AgendaAppointmentDetail,
+): Promise<CacheSnapshot> {
+  const lists = [agendaKeys.appointmentsAll, agendaKeys.today] as const;
+  await Promise.all([...lists, agendaKeys.appointment(id)].map((queryKey) => qc.cancelQueries({ queryKey })));
+  const snapshot: CacheSnapshot = [...lists.flatMap((queryKey) => qc.getQueriesData({ queryKey })), ...qc.getQueriesData({ queryKey: agendaKeys.appointment(id) })];
+  const patchItems = <T extends { items: AgendaAppointmentDto[] }>(current: T | undefined): T | undefined =>
+    current ? { ...current, items: current.items.flatMap((a) => (a.id === id ? (patch(a) ?? []) : [a])) } : current;
+  qc.setQueriesData<AgendaAppointmentListResponse>({ queryKey: agendaKeys.appointmentsAll }, patchItems);
+  qc.setQueriesData<AgendaTodayResponse>({ queryKey: agendaKeys.today }, patchItems);
+  qc.setQueryData<AgendaAppointmentDetail>(agendaKeys.appointment(id), (current) => (current ? detailPatch(current) : current));
+  return snapshot;
 }
 
 // ================================================================= patient
@@ -287,19 +316,45 @@ export function useCreateAppointment() {
   });
 }
 
+/** True when the PATCH only changes the status (marked as done / no-show): safe to apply optimistically. */
+function isStatusOnly(body: AgendaUpdateAppointmentBody): body is AgendaUpdateAppointmentBody & { status: NonNullable<AgendaUpdateAppointmentBody['status']> } {
+  const keys = Object.keys(body).filter((key) => body[key as keyof AgendaUpdateAppointmentBody] !== undefined);
+  return keys.length === 1 && keys[0] === 'status' && Boolean(body.status);
+}
+
+/**
+ * Edits go to the server first (it answers 409 with the conflicts); a status-only change ("Marcar
+ * como realizado" / "Não compareceu") is applied optimistically and rolled back on error.
+ */
 export function useUpdateAppointment() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: AgendaUpdateAppointmentBody }) => api.patch<AgendaAppointmentDto>(agendaPaths.appointment(id), body),
-    onSuccess: () => invalidateStaffAgenda(qc),
+    onMutate: async ({ id, body }) => {
+      if (!isStatusOnly(body)) return undefined;
+      const status = body.status;
+      return { snapshot: await patchStaffAppointment(qc, id, (a) => ({ ...a, status }), (d) => ({ ...d, status })) };
+    },
+    onError: (_error, _variables, context) => restoreSnapshot(qc, context?.snapshot),
+    onSettled: () => invalidateStaffAgenda(qc),
   });
 }
 
+/** Cancel: the appointment leaves the grid and "Hoje" at once (restored if the server refuses). */
 export function useCancelAppointment() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: AgendaCancelBody }) => api.post<AgendaAppointmentDto>(agendaPaths.cancel(id), body),
-    onSuccess: () => invalidateStaffAgenda(qc),
+    onMutate: async ({ id, body }) => ({
+      snapshot: await patchStaffAppointment(
+        qc,
+        id,
+        () => null,
+        (d) => ({ ...d, status: 'cancelled', cancelledAt: new Date().toISOString(), cancelReason: body.reason ?? null }),
+      ),
+    }),
+    onError: (_error, _variables, context) => restoreSnapshot(qc, context?.snapshot),
+    onSettled: () => invalidateStaffAgenda(qc),
   });
 }
 
@@ -313,12 +368,23 @@ export function useRemind() {
   });
 }
 
+/** Resolving a request removes it from the open lists right away (restored on error). */
 export function useResolveReschedule() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: AgendaResolveRescheduleBody }) =>
       api.post<AgendaRescheduleRequestDto>(agendaPaths.resolveReschedule(id), body),
-    onSuccess: () => invalidateStaffAgenda(qc),
+    onMutate: async ({ id }) => {
+      const queryKey = agendaKeys.reschedule('open');
+      await qc.cancelQueries({ queryKey });
+      const snapshot: CacheSnapshot = qc.getQueriesData({ queryKey });
+      qc.setQueriesData<AgendaRescheduleListResponse>({ queryKey }, (current) =>
+        current ? { ...current, items: current.items.filter((request) => request.id !== id) } : current,
+      );
+      return { snapshot };
+    },
+    onError: (_error, _variables, context) => restoreSnapshot(qc, context?.snapshot),
+    onSettled: () => invalidateStaffAgenda(qc),
   });
 }
 

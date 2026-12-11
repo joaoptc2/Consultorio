@@ -160,6 +160,12 @@ Dados e tempo real:
   equipe para encaminhamento em `GET /api/staff`; anexos sobem por `POST /api/files` (`purpose: chat.attachment`).
 - Eventos `CHAT_SOCKET_EVENTS` (`message`, `messageUpdated`, `read`, `typing`, `conversation`) atualizam o cache
   direto; após reconexão as consultas do chat são revalidadas.
+- Fora das telas do chat, os hooks dos badges (sempre montados no menu/barra de abas) marcam como velhas
+  (`markUnobservedStale`, sem refazer a busca) as listas e conversas em cache que nenhuma tela observa. Assim, ao
+  voltar para Mensagens dentro do `staleTime`, a tela busca de novo e mostra (e marca como lido) o que chegou
+  enquanto o usuário estava em outra página.
+- Um evento aplicado enquanto a mesma consulta está sendo buscada reinicia essa busca (`restartIfFetching`),
+  para que a resposta, montada antes do evento, não apague a mensagem recém-inserida.
 - Módulo desligado (ex.: Clínica Aurora): nada é registrado no menu, nas abas, no KPI ou nos slots, e a API
   responde `403 MODULE_DISABLED`.
 

@@ -45,11 +45,22 @@ function CompactSummary({ patientId }: { patientId: string }) {
   return <span className="text-[0.875rem] text-text-muted">{procedureLine(summary)}</span>;
 }
 
-function Row({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+type RowTone = 'default' | 'muted' | 'accent';
+
+/** One text colour per tone: `cn` does not merge Tailwind classes, so colours must never be stacked. */
+const ROW_TONE: Record<RowTone, string> = {
+  default: 'text-text',
+  muted: 'text-text-muted',
+  accent: 'text-accent',
+};
+
+function Row({ label, children, tone = 'default' }: { label: string; children: ReactNode; tone?: RowTone }) {
   return (
     <div>
       <dt className="text-[0.875rem] text-text-muted">{label}</dt>
-      <dd className={cn('mt-0.5 text-[0.9375rem] font-semibold leading-snug text-text', className)}>{children}</dd>
+      <dd data-tone={tone} className={cn('mt-0.5 text-[0.9375rem] font-semibold leading-snug', ROW_TONE[tone])}>
+        {children}
+      </dd>
     </div>
   );
 }
@@ -93,12 +104,12 @@ function FullSummary({ patientId }: { patientId: string }) {
   return (
     <dl className="flex flex-col gap-3">
       <Row label={t('journey.summary.procedure')}>{procedureLine(summary)}</Row>
-      <Row label={t('journey.summary.surgery')} className={cn(!summary.surgeryAt && 'text-text-muted')}>
+      <Row label={t('journey.summary.surgery')} tone={summary.surgeryAt ? 'default' : 'muted'}>
         {summary.surgeryAt ? formatSurgeryDateTime(summary.surgeryAt, tz) : t('journey.toBeDefined')}
       </Row>
       <Row label={t('journey.summary.phase')}>{t(phase.key, phase.vars)}</Row>
       {summary.pendingLabel ? (
-        <Row label={t('journey.summary.pending')} className="text-accent">
+        <Row label={t('journey.summary.pending')} tone="accent">
           {summary.pendingLabel}
         </Row>
       ) : null}

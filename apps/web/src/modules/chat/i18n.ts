@@ -121,6 +121,7 @@ export const chatMessages: Record<string, string> = {
   'chat.inbox.loadMore': 'Carregar mais',
   'chat.inbox.noMessages': 'Sem mensagens',
   'chat.inbox.previewTeam': 'Você: {text}',
+  'chat.inbox.previewSystem': 'Automática: {text}',
   'chat.inbox.typing': 'digitando…',
   'chat.inbox.unread.one': '1 mensagem não lida',
   'chat.inbox.unread.other': '{count} mensagens não lidas',

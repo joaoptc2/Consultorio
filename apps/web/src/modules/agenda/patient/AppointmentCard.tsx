@@ -7,7 +7,7 @@ import { CalendarPlus } from 'lucide-react';
 import { useT } from '@/core/i18n';
 import { cn } from '@/core/lib/cn';
 import { useTimezone } from '@/core/tenant';
-import { Button, Card, DateBlock } from '@/core/ui';
+import { Card, DateBlock, Spinner } from '@/core/ui';
 import { agendaPaths } from '../api';
 import { StatusBadge } from '../components/parts';
 import { patientWhenLine } from '../lib/format';
@@ -23,10 +23,22 @@ export interface AppointmentCardProps {
   onOpen?: (appointment: AgendaPatientAppointmentDto) => void;
 }
 
-/** Outlined pill of the patient cards (prototype: thin border, 40px, semibold). */
-const outlinedPill =
-  'inline-flex h-11 items-center justify-center gap-2 rounded-control border-[1.5px] border-border bg-surface px-[1.375rem] text-[0.9375rem] font-semibold text-text ' +
-  'transition-colors hover:border-text/40 hover:bg-surface-muted';
+/**
+ * Action pills of the patient cards (prototype 4: 40px tall, 13px label). The invisible `::after`
+ * grows the hit area to 44px without changing the visual rhythm.
+ */
+const pillBase =
+  "relative h-10 min-w-[5.625rem] px-3.5 text-[0.8125rem] after:absolute after:-inset-y-0.5 after:inset-x-0 after:content-['']";
+const outlinedPill = cn(
+  'inline-flex items-center justify-center gap-2 rounded-control border-[1.5px] border-border bg-surface font-semibold text-text',
+  'transition-colors hover:border-text/40 hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+  pillBase,
+);
+const confirmPill = cn(
+  'inline-flex select-none items-center justify-center rounded-control bg-primary font-bold text-primary-fg transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.98]',
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-70',
+  pillBase,
+);
 
 export function AppointmentCard({ appointment, past, highlighted, confirming, onConfirm, onReschedule, onOpen }: AppointmentCardProps) {
   const t = useT();
@@ -39,24 +51,25 @@ export function AppointmentCard({ appointment, past, highlighted, confirming, on
     <a
       href={agendaPaths.meIcs(appointment.id)}
       download
-      className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-surface-muted hover:text-text"
+      className="-mr-1.5 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-surface-muted hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
       aria-label={t('agenda.patient.addToCalendar')}
       title={t('agenda.patient.addToCalendar')}
     >
-      <CalendarPlus className="size-5" strokeWidth={1.75} aria-hidden="true" />
+      <CalendarPlus className="size-[1.1875rem]" strokeWidth={1.75} aria-hidden="true" />
     </a>
   );
+  const rescheduleButton = showReschedule ? (
+    <button type="button" className={outlinedPill} onClick={() => onReschedule?.(appointment)}>
+      {t('agenda.patient.reschedule')}
+    </button>
+  ) : null;
 
   return (
     <Card
       as="article"
       padding="none"
       aria-labelledby={titleId}
-      className={cn(
-        'p-[1.0625rem] transition-shadow',
-        past && 'bg-surface/70',
-        highlighted && 'ring-[3px] ring-accent/35',
-      )}
+      className={cn('p-4 transition-shadow', past && 'bg-surface/70', highlighted && 'ring-[3px] ring-accent/35')}
       data-appointment-id={appointment.id}
     >
       <button
@@ -68,14 +81,14 @@ export function AppointmentCard({ appointment, past, highlighted, confirming, on
         <DateBlock
           date={appointment.startsAt}
           variant={isSurgery ? 'dark' : 'default'}
-          className={cn('h-[3.75rem] w-14', past && !isSurgery && 'opacity-80')}
+          className={cn('h-[3.6875rem] w-[3.4375rem]', past && !isSurgery && 'opacity-80')}
         />
-        <div className="min-w-0 flex-1 pt-0.5">
-          <h2 id={titleId} className="text-[1.0625rem] font-bold leading-[1.22] text-text">
+        <div className="min-w-0 flex-1 pt-[0.1875rem]">
+          <h2 id={titleId} className="font-sans text-[0.9375rem] font-bold leading-5 text-text">
             {appointment.label}
           </h2>
-          <p className="mt-1 text-[0.9375rem] leading-[1.3] text-text-muted">{patientWhenLine(t, appointment, timeZone)}</p>
-          {appointment.location ? <p className="mt-0.5 text-[0.9375rem] leading-[1.3] text-text-muted">{appointment.location.name}</p> : null}
+          <p className="mt-0.5 text-[0.8125rem] leading-[1.1875rem] text-text-muted">{patientWhenLine(t, appointment, timeZone)}</p>
+          {appointment.location ? <p className="text-[0.8125rem] leading-[1.1875rem] text-text-muted">{appointment.location.name}</p> : null}
         </div>
       </button>
 
@@ -85,36 +98,34 @@ export function AppointmentCard({ appointment, past, highlighted, confirming, on
 
       {showConfirm ? (
         <>
-          <div className="mt-4 flex items-center justify-between gap-3">
+          <div className="mt-3.5 flex">
             <StatusBadge status={appointment.status} size="lg" />
-            {calendarLink}
           </div>
-          <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
-            <Button
-              size="md"
-              className="h-11 px-[1.375rem] text-[0.9375rem] font-bold"
-              loading={confirming}
+          <div className="mt-[0.5625rem] flex flex-wrap items-center gap-[0.5625rem]">
+            <button
+              type="button"
+              className={confirmPill}
+              disabled={confirming}
+              aria-busy={confirming || undefined}
               onClick={() => onConfirm?.(appointment)}
             >
-              {t('agenda.patient.confirm')}
-            </Button>
-            {showReschedule ? (
-              <button type="button" className={outlinedPill} onClick={() => onReschedule?.(appointment)}>
-                {t('agenda.patient.reschedule')}
-              </button>
-            ) : null}
+              {confirming ? (
+                <span className="absolute inset-0 flex items-center justify-center">
+                  <Spinner size="sm" className="text-current" />
+                </span>
+              ) : null}
+              <span className={cn(confirming && 'invisible')}>{t('agenda.patient.confirm')}</span>
+            </button>
+            {rescheduleButton}
+            {calendarLink ? <span className="ml-auto">{calendarLink}</span> : null}
           </div>
         </>
       ) : (
-        <div className="mt-4 flex items-center justify-between gap-3">
+        <div className="mt-3.5 flex items-center justify-between gap-3">
           <StatusBadge status={appointment.status} size="lg" />
           <div className="flex items-center gap-1.5">
             {calendarLink}
-            {showReschedule ? (
-              <button type="button" className={outlinedPill} onClick={() => onReschedule?.(appointment)}>
-                {t('agenda.patient.reschedule')}
-              </button>
-            ) : null}
+            {rescheduleButton}
           </div>
         </div>
       )}
@@ -124,9 +135,9 @@ export function AppointmentCard({ appointment, past, highlighted, confirming, on
 
 export function AppointmentCardSkeleton() {
   return (
-    <Card padding="none" className="p-[1.0625rem]" aria-hidden="true">
+    <Card padding="none" className="p-4" aria-hidden="true">
       <div className="flex items-start gap-3.5">
-        <div className="h-[3.75rem] w-14 shrink-0 animate-[jr-shimmer_1.4s_ease-in-out_infinite] rounded-[calc(var(--jr-radius-card)*0.75)] bg-surface-muted" />
+        <div className="h-[3.6875rem] w-[3.4375rem] shrink-0 animate-[jr-shimmer_1.4s_ease-in-out_infinite] rounded-[calc(var(--jr-radius-card)*0.75)] bg-surface-muted" />
         <div className="flex-1 space-y-2 pt-1">
           <div className="h-5 w-3/4 animate-[jr-shimmer_1.4s_ease-in-out_infinite] rounded-input bg-surface-muted" />
           <div className="h-4 w-1/2 animate-[jr-shimmer_1.4s_ease-in-out_infinite] rounded-input bg-surface-muted" />
@@ -135,7 +146,7 @@ export function AppointmentCardSkeleton() {
       </div>
       <div className="mt-4 flex items-center justify-between">
         <div className="h-7 w-28 animate-[jr-shimmer_1.4s_ease-in-out_infinite] rounded-full bg-surface-muted" />
-        <div className="h-11 w-28 animate-[jr-shimmer_1.4s_ease-in-out_infinite] rounded-full bg-surface-muted" />
+        <div className="h-10 w-24 animate-[jr-shimmer_1.4s_ease-in-out_infinite] rounded-full bg-surface-muted" />
       </div>
     </Card>
   );

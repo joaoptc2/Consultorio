@@ -78,9 +78,9 @@ export function WeekGrid({
         {days.map((day) => {
           const isToday = day === today;
           return (
-            <div key={day} className={cn('min-w-0 border-l border-border px-2.5 pb-2.5 pt-[0.8125rem]', isToday && 'bg-bg')}>
-              <p className="text-[0.75rem] font-semibold uppercase leading-none tracking-[0.12em] text-text-muted">{weekdayShort(day)}</p>
-              <p className="mt-1.5 text-[1.0625rem] font-bold leading-none text-text">
+            <div key={day} className={cn('min-w-0 border-l border-border px-2.5 pb-[0.875rem] pt-[0.8125rem]', isToday && 'bg-bg')}>
+              <p className="text-[0.6875rem] font-semibold uppercase leading-none tracking-[0.12em] text-text-muted">{weekdayShort(day)}</p>
+              <p className="mt-1 text-[1.125rem] font-bold leading-none text-text">
                 {dayNumber(day)}
                 {isToday ? <span className="sr-only"> ({t('agenda.grid.todayLabel')})</span> : null}
               </p>
@@ -109,8 +109,8 @@ export function WeekGrid({
           {marks.map((minute, index) => (
             <span
               key={minute}
-              className="absolute right-2 text-[0.8125rem] leading-none tabular-nums text-text-muted"
-              style={{ top: index * HOUR_PX + 9 }}
+              className="absolute right-[0.5625rem] text-[0.6875rem] leading-none text-text-muted"
+              style={{ top: index * HOUR_PX + 6 }}
             >
               {formatTimeOfDay(minute)}
             </span>
@@ -171,31 +171,36 @@ const GridItem = memo(function GridItem({
 }) {
   const t = useT();
   const { top, height } = itemBox({ startMin: placed.startMin, endMin: placed.endMin }, window);
-  const lane = laneStyle(placed.lane, placed.lanes);
-  const gutter = placed.lanes > 1 ? 2 : 5;
+  const lane = laneStyle(placed.lane, placed.lanes, placed.nest);
+  // 5px from the column borders (prototype), 2px between side-by-side or nested items.
+  const leftGap = placed.lane === 0 && placed.nest === 0 ? 5 : 2;
+  const rightGap = placed.lane === placed.lanes - 1 ? 5 : 2;
   const style: CSSProperties = {
     top,
     height,
-    left: `calc(${lane.left} + ${placed.lane === 0 ? 5 : gutter}px)`,
-    width: `calc(${lane.width} - ${(placed.lane === 0 ? 5 : gutter) + (placed.lane === placed.lanes - 1 ? 5 : gutter)}px)`,
+    left: `calc(${lane.left} + ${leftGap}px)`,
+    width: `calc(${lane.width} - ${leftGap + rightGap}px)`,
   };
   const time = formatTimeRange(placed.item.startsAt, placed.item.endsAt, timeZone);
   const compact = height < 44;
+  const narrow = placed.lanes > 1 || placed.nest > 0;
 
   if (placed.item.type === 'external') {
     const title = placed.item.event.title;
     return (
       <div
-        className="absolute z-0 overflow-hidden rounded-[0.625rem] border border-border px-2 py-1.5 text-text-muted"
-        style={{ ...style, ...busyPattern }}
+        className="absolute overflow-hidden rounded-[0.625rem] border border-border px-[0.4375rem] py-1 text-text-muted"
+        style={{ ...style, ...busyPattern, zIndex: placed.nest }}
         title={[t('agenda.grid.busy'), time, title, professional].filter(Boolean).join(' · ')}
       >
-        <p className={cn('text-[0.75rem] font-bold leading-tight', compact && 'truncate')}>
+        <p className={cn('text-[0.6875rem] font-bold leading-[0.875rem]', (compact || narrow) && 'truncate')}>
           {t('agenda.grid.busy')}
           {compact ? ` · ${time}` : null}
         </p>
-        {!compact ? <p className="text-[0.75rem] leading-tight tabular-nums">{time}</p> : null}
-        {!compact && (title || professional) ? <p className="mt-0.5 truncate text-[0.75rem] leading-tight">{[title, professional].filter(Boolean).join(' · ')}</p> : null}
+        {!compact ? <p className="truncate text-[0.6875rem] leading-[0.875rem]">{time}</p> : null}
+        {!compact && (title || professional) ? (
+          <p className="truncate text-[0.6875rem] leading-[0.875rem]">{[title, professional].filter(Boolean).join(' · ')}</p>
+        ) : null}
       </div>
     );
   }
@@ -205,7 +210,8 @@ const GridItem = memo(function GridItem({
   const name = itemName(appointment);
   const detail = itemDetail(appointment);
   const dimmed = appointment.status === 'completed' || appointment.status === 'no_show';
-  const flagged = appointment.status === 'pending_confirmation' || appointment.status === 'reschedule_requested';
+  const startTime = time.split('–')[0] ?? time;
+  const text = itemTextLines(height, narrow);
 
   return (
     <button
@@ -214,38 +220,55 @@ const GridItem = memo(function GridItem({
       aria-pressed={selected}
       aria-label={t('agenda.grid.itemLabel', { time, name, detail, status: statusLabel(t, appointment.status) })}
       className={cn(
-        'absolute z-10 overflow-hidden rounded-[0.625rem] px-2 text-left outline-none transition-shadow',
-        compact ? 'py-1' : 'pb-1.5 pt-[0.4375rem]',
+        'absolute flex flex-col items-stretch justify-start overflow-hidden rounded-[0.625rem] px-[0.4375rem] text-left outline-none transition-shadow',
+        compact ? 'py-0.5' : 'pb-[0.1875rem] pt-1',
         colors.box,
-        selected ? 'z-[15] ring-[3px] ring-accent' : 'hover:shadow-md focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1',
+        selected
+          ? 'ring-[3px] ring-accent'
+          : cn(
+              'hover:shadow-md focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1',
+              // Nested items sit on top of an earlier one: a surface outline separates them.
+              placed.nest > 0 && 'shadow-[0_0_0_2px_var(--jr-surface)]',
+            ),
         dimmed && 'opacity-60',
       )}
-      style={style}
+      // Above busy blocks; a nested item stays above its (even selected) parent.
+      style={{ ...style, zIndex: 10 + placed.nest * 2 + (selected ? 1 : 0) }}
     >
-      {flagged ? (
-        <span
-          className={cn(
-            'absolute right-1.5 top-1.5 size-2 rounded-full ring-2',
-            appointment.status === 'reschedule_requested' ? 'bg-warning' : 'bg-accent',
-            appointment.kind === 'surgery' ? 'ring-event-surgery' : 'ring-transparent',
-          )}
-          aria-hidden="true"
-        />
-      ) : null}
       {compact ? (
-        <span className="block truncate text-[0.8125rem] leading-tight">
-          <span className="font-bold tabular-nums">{time.split('–')[0]}</span> <span className="font-bold">{name}</span>
+        <span className="block truncate text-[0.6875rem] font-bold leading-[1.125rem]">
+          {startTime} <span className="text-[0.75rem]">{name}</span>
         </span>
       ) : (
         <>
-          <span className="block text-[0.8125rem] font-bold leading-[1.2] tabular-nums">{time}</span>
-          <span className="block text-[0.9375rem] font-bold leading-[1.2]">{name}</span>
-          <span className={cn('mt-px block text-[0.8125rem] leading-[1.2]', colors.detail)}>{detail}</span>
+          <span className="block truncate text-[0.6875rem] font-bold leading-[0.875rem]">{narrow ? startTime : time}</span>
+          <span className={cn('block text-[0.78125rem] font-bold leading-[0.9375rem]', text.nameLines > 1 ? 'line-clamp-2' : 'truncate')}>{name}</span>
+          {text.detailLines > 0 && detail ? (
+            <span
+              className={cn('mt-px block overflow-hidden text-[0.71875rem] leading-[0.8125rem]', colors.detail, text.detailLines === 1 && 'truncate')}
+              style={text.detailLines > 1 ? { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: text.detailLines } : undefined}
+            >
+              {detail}
+            </span>
+          ) : null}
         </>
       )}
     </button>
   );
 });
+
+/**
+ * How many lines of name/detail fit an item of `height` px (time 14px, name 15px, detail 13px,
+ * ~8px of padding and border) — so text never ends in a half-cut line. Narrow lanes (overlapping
+ * items) keep everything on single truncated lines.
+ */
+export function itemTextLines(height: number, narrow: boolean): { nameLines: number; detailLines: number } {
+  const inner = height - 8;
+  const nameLines = !narrow && inner >= 14 + 30 + 13 * 2 ? 2 : 1;
+  const free = inner - 14 - 15 * nameLines;
+  const detailLines = Math.max(0, Math.min(narrow ? 1 : 4, Math.floor((free - 1) / 13)));
+  return { nameLines, detailLines };
+}
 
 function AllDayChip({ event, professional }: { event: AgendaExternalEventDto; professional?: string }) {
   const t = useT();

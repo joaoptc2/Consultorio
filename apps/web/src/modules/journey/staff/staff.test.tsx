@@ -26,6 +26,22 @@ describe('patient.summary slot', () => {
     expect(screen.getByText('Hemograma e coagulograma')).toBeInTheDocument();
   });
 
+  it('renders the pending item in accent and an undated surgery muted (regression: stacked colour classes)', async () => {
+    renderJourney(<PatientSummarySlot patientId={IDS.patient} />, {
+      role: 'staff',
+      permissions: STAFF,
+      routes: { [SUMMARY]: { summary: summary({ surgeryAt: null }) } },
+    });
+    const pending = await screen.findByText('Hemograma e coagulograma');
+    expect(pending.tagName).toBe('DD');
+    expect(pending).toHaveClass('text-accent');
+    expect(pending).not.toHaveClass('text-text');
+    const surgery = screen.getByText('A definir');
+    expect(surgery).toHaveClass('text-text-muted');
+    expect(surgery).not.toHaveClass('text-text');
+    expect(screen.getByText('Pré-operatório')).toHaveClass('text-text');
+  });
+
   it('renders one line in compact mode', async () => {
     renderJourney(<PatientSummarySlot patientId={IDS.patient} compact />, { role: 'staff', permissions: STAFF, routes: { [SUMMARY]: { summary: summary() } } });
     expect(await screen.findByText('Mastopexia com prótese · Dr. Samir')).toBeInTheDocument();

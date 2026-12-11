@@ -278,6 +278,20 @@ export function flattenConversations(data: ConversationsData | undefined): ChatC
   return out;
 }
 
+/**
+ * How the inbox prefixes the last-message preview: `team` (“Você: …”, any staff member — the team
+ * answers as one), `system` (automatic answers and messages posted by other modules, e.g. agenda
+ * reminders — never “Você”), `patient` (no prefix) or `none` (no message yet).
+ */
+export function inboxPreviewKind(
+  summary: Pick<ChatConversationSummary, 'lastMessagePreview' | 'lastMessageSenderType'>,
+): 'team' | 'system' | 'patient' | 'none' {
+  if (!summary.lastMessagePreview) return 'none';
+  if (summary.lastMessageSenderType === 'staff') return 'team';
+  if (summary.lastMessageSenderType === 'system') return 'system';
+  return 'patient';
+}
+
 /** Whether `userId` may delete the message now (author, not deleted, inside the window). */
 export function canDeleteMessage(message: ChatMessage, userId: string | null | undefined, windowHours: number, now: Date = new Date()): boolean {
   if (!userId || message.deletedAt || message.sender?.id !== userId) return false;

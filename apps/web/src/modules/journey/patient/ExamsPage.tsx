@@ -167,7 +167,7 @@ function ExamCard({ exam, canSend, maxFiles, onSend }: { exam: JourneyExamDto; c
 function ExamsSkeleton() {
   return (
     <div className="mt-6 flex flex-col gap-3" aria-busy="true">
-      <Skeleton className="h-28 rounded-card" />
+      <Skeleton className="h-28 rounded-card!" />
       {[0, 1, 2].map((i) => (
         <Skeleton key={i} className="h-32 rounded-card" />
       ))}

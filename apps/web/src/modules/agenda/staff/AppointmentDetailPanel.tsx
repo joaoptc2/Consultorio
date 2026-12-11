@@ -15,9 +15,9 @@ import { cn } from '@/core/lib/cn';
 import { formatDateTime, formatRelative, formatTime } from '@/core/lib/format';
 import { Slot } from '@/core/modules';
 import { useTimezone } from '@/core/tenant';
-import { ActionsMenu, Button, Card, IconButton, SectionLabel, Skeleton, buttonClasses, useToast } from '@/core/ui';
+import { ActionsMenu, Button, Card, IconButton, Skeleton, useToast } from '@/core/ui';
 import { agendaPaths, patientRecordAgendaPath } from '../api';
-import { InfoRow, panelButtonClasses } from '../components/parts';
+import { InfoRow, panelButtonClasses, panelPrimaryButtonClasses } from '../components/parts';
 import { useAppointment, useRemind, useResolveReschedule, useUpdateAppointment } from '../hooks/queries';
 import { isActiveStatus, isSafeWhatsappUrl, itemName, statusLabel } from '../lib/format';
 import { dayKeyOf, dayMonthNumeric, formatTimeRange, weekdayShort } from '../lib/time';
@@ -166,10 +166,10 @@ export function AppointmentDetailPanel({ appointmentId, item, onClose, onEdit, o
         <ActionsMenu items={menuItems} label={t('agenda.detail.more')} />
         {variant === 'card' ? <IconButton icon={X} variant="ghost" size="sm" aria-label={t('agenda.detail.close')} onClick={onClose} /> : null}
       </div>
-      <SectionLabel className="pr-20">{eyebrow}</SectionLabel>
-      <h2 className="mt-[0.6875rem] text-[1.375rem] font-bold leading-tight text-text">{itemName(appointment)}</h2>
+      <p className="pr-20 text-[0.6875rem] font-semibold uppercase leading-4 tracking-[0.22em] text-text-muted">{eyebrow}</p>
+      <h2 className="font-sans mt-[0.6875rem] text-[1.25rem] font-bold leading-tight text-text">{itemName(appointment)}</h2>
 
-      <dl className="mt-3 flex flex-col gap-1">
+      <dl className="mt-[0.9375rem] flex flex-col gap-2">
         <InfoRow label={t('agenda.detail.when')}>{whenLabel(appointment, timeZone)}</InfoRow>
         {appointment.admissionAt ? <InfoRow label={t('agenda.detail.admission')}>{formatTime(appointment.admissionAt, timeZone)}</InfoRow> : null}
         {appointment.professional ? <InfoRow label={t('agenda.detail.professional')}>{appointment.professional.name}</InfoRow> : null}
@@ -211,9 +211,13 @@ export function AppointmentDetailPanel({ appointmentId, item, onClose, onEdit, o
               <Button size="sm" variant="secondary" loading={resolve.isPending} onClick={keepTime}>
                 {t('agenda.detail.request.keep')}
               </Button>
-              <Button size="sm" variant="ghost" className="text-danger" onClick={() => onCancel(appointment)}>
+              <button
+                type="button"
+                className="inline-flex h-9 items-center justify-center rounded-control px-3.5 text-[0.8125rem] font-semibold text-danger outline-none transition-colors hover:bg-danger-soft focus-visible:ring-2 focus-visible:ring-danger"
+                onClick={() => onCancel(appointment)}
+              >
                 {t('agenda.detail.request.cancel')}
-              </Button>
+              </button>
             </div>
           ) : null}
         </div>
@@ -221,19 +225,21 @@ export function AppointmentDetailPanel({ appointmentId, item, onClose, onEdit, o
 
       {appointment.notes ? (
         <div className="mt-4">
-          <p className="text-[0.8125rem] font-semibold text-text-muted">{t('agenda.detail.notes')}</p>
-          <p className="mt-0.5 whitespace-pre-line text-sm leading-relaxed text-text">{appointment.notes}</p>
+          <p className="text-[0.75rem] font-semibold text-text-muted">{t('agenda.detail.notes')}</p>
+          <p className="mt-0.5 whitespace-pre-line text-[0.8125rem] leading-[1.45] text-text">{appointment.notes}</p>
         </div>
       ) : null}
       {appointment.patientNotes ? (
         <div className="mt-3">
-          <p className="text-[0.8125rem] font-semibold text-text-muted">{t('agenda.detail.patientNotes')}</p>
-          <p className="mt-0.5 whitespace-pre-line text-sm leading-relaxed text-text">{appointment.patientNotes}</p>
+          <p className="text-[0.75rem] font-semibold text-text-muted">{t('agenda.detail.patientNotes')}</p>
+          <p className="mt-0.5 whitespace-pre-line text-[0.8125rem] leading-[1.45] text-text">{appointment.patientNotes}</p>
         </div>
       ) : null}
 
       {appointment.patient || (canWrite && active) ? (
-        <div className="mt-3.5 flex flex-col gap-2 border-t border-border pt-4 [&_a]:w-full [&_button]:w-full">
+        // `empty:hidden`: a finished appointment of a patient may end up with no action at all
+        // (e.g. without the chat module the `patient.actions` slot renders nothing).
+        <div className="mt-4 flex flex-col gap-[0.5625rem] border-t border-border pt-3.5 empty:hidden [&_a]:w-full [&_button]:w-full">
           {appointment.patient && active ? (
             detail ? (
               safeWhatsapp ? (
@@ -241,16 +247,16 @@ export function AppointmentDetailPanel({ appointmentId, item, onClose, onEdit, o
                   href={safeWhatsapp}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={buttonClasses({ size: 'md', fullWidth: true, className: 'text-[0.9375rem] font-bold' })}
+                  className={panelPrimaryButtonClasses}
                   onClick={() => remind.mutate({ id: appointment.id, via: 'whatsapp' })}
                 >
                   {t('agenda.detail.whatsapp')}
                 </a>
               ) : (
                 <>
-                  <Button size="md" fullWidth className="text-[0.9375rem] font-bold" disabled>
+                  <button type="button" className={panelPrimaryButtonClasses} disabled>
                     {t('agenda.detail.whatsapp')}
-                  </Button>
+                  </button>
                   <p className="-mt-1 text-[0.8125rem] text-text-muted">{t('agenda.detail.whatsappNoPhone')}</p>
                 </>
               )
@@ -273,7 +279,7 @@ export function AppointmentDetailPanel({ appointmentId, item, onClose, onEdit, o
           {canWrite && active ? (
             <button
               type="button"
-              className="inline-flex h-11 w-full items-center justify-center rounded-control px-4 text-[0.9375rem] font-semibold text-danger transition-colors hover:bg-danger-soft"
+              className="inline-flex h-11 w-full items-center justify-center rounded-control px-4 text-[0.8125rem] font-semibold text-danger outline-none transition-colors hover:bg-danger-soft focus-visible:ring-2 focus-visible:ring-danger"
               onClick={() => onCancel(appointment)}
             >
               {t('agenda.detail.cancel')}

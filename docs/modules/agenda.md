@@ -1,7 +1,7 @@
-# Módulo `agenda` — Agenda cirúrgica (API)
+# Módulo `agenda` — Agenda cirúrgica (API e web)
 
-Complementa `docs/MODULES.md → Módulo agenda` (o contrato) com o que foi implementado na API. Código em
-`apps/api/src/modules/agenda/`, DTOs em `packages/shared/src/dto/agenda.ts` (tudo prefixado `Agenda`/`AGENDA_`).
+Complementa `docs/MODULES.md → Módulo agenda` (o contrato) com o que foi implementado. Código em
+`apps/api/src/modules/agenda/` e `apps/web/src/modules/agenda/` (seção **Web** no fim), DTOs em `packages/shared/src/dto/agenda.ts` (tudo prefixado `Agenda`/`AGENDA_`).
 Sincronização com o Google: `docs/GOOGLE-CALENDAR.md`.
 
 ## Visão geral
@@ -59,12 +59,24 @@ Todas editáveis pela clínica (`PUT /api/admin/modules/agenda/settings`). Públ
 - **Conflito**: mesmo profissional, intervalos sobrepostos (início < fim do outro e vice-versa; encostar não
   conflita), contra agendamentos não cancelados/`no_show` e eventos externos do Google. `409 AGENDA_CONFLICT`
   com `error.details.conflicts: AgendaConflict[]`; `force: true` agenda mesmo assim (auditado com `forced`).
+  A checagem e a gravação acontecem na mesma transação, serializadas por profissional
+  (`pg_advisory_xact_lock`): dois cadastros simultâneos no mesmo horário não passam os dois. Na edição, o horário
+  é checado de novo quando muda, quando troca o profissional ou quando o agendamento volta a ocupar a agenda
+  (ex.: `no_show` → `confirmed`).
+- **Revisão**: `revision` é incrementada pelo banco (`revision + 1`), então edições simultâneas nunca repetem o
+  número — o envio ao Google só marca `synced` se a revisão não mudou durante o envio.
 - **Paciente**: vê só os próprios (`upcoming` = não cancelados que ainda não terminaram; `recent` = terminados nos
   últimos 30 dias). Confirmar (`pending_confirmation`/`reschedule_requested` → `confirmed`, idempotente); remarcar
   cria/atualiza o pedido, status `reschedule_requested`, notifica admin + equipe + profissional (sino/push) e, com
   chat ligado, posta mensagem `system` na conversa. Agendamento de outro paciente → 404; cancelado/passado → 409.
 - **Pedidos de remarcação (equipe)**: mudar o horário do agendamento resolve o pedido como
-  `rescheduled`; `kept` volta o status anterior e avisa o paciente; `cancelled` cancela o agendamento.
+  `rescheduled`; `kept` volta o status anterior e avisa o paciente; `cancelled` cancela o agendamento. Dois
+  membros resolvendo o mesmo pedido ao mesmo tempo: um resolve, o outro recebe `409`. Pedidos simultâneos do
+  paciente para o mesmo agendamento atualizam um único pedido aberto (trava da linha do agendamento). A lista
+  `open` vem do mais antigo para o mais novo (fila); `resolved` e `all`, do mais recente (máx. 200).
+- **Privacidade dos eventos externos**: o título de um evento do Google só é guardado com `googleEventPrivacy =
+  full` e só é devolvido (lista e conflitos) enquanto a clínica mantiver `full`; nos outros modos aparece
+  “Ocupado”.
 - **Notificações ao paciente** (sino + push, `url: /agenda`): novo agendamento, alteração de horário/local/
   profissional, cancelamento (desligável com `notifyPatient: false`), lembretes.
 - **Lembretes automáticos** (cron `agenda.reminders`, a cada 5 min): agendamentos com paciente,
@@ -130,7 +142,7 @@ Códigos de erro: `AGENDA_CONFLICT` (409), `AGENDA_INVALID_STATUS` (409), `AGEND
 | --- | --- | --- |
 | `agenda:appointment` | equipe + paciente do agendamento | `AgendaAppointmentSocketPayload` (`change`: `created`/`updated`/`cancelled`/`confirmed`/`reschedule_requested`) |
 | `agenda:reschedule-request` | equipe | `AgendaRescheduleSocketPayload` |
-| `agenda:sync` | equipe | `AgendaSyncSocketPayload` (`overall` do Google) |
+| `agenda:sync` | equipe | `AgendaSyncSocketPayload` (`overall` do Google); também enviado quando um pull do Google cria, altera ou remove bloqueios externos (“Ocupado”) |
 
 ## Jobs
 
@@ -151,3 +163,72 @@ painel “Hoje” com Tatiane, Lívia, Beatriz e Juliana; agenda da Mariana com 
 confirmação e retornos; próxima semana com cirurgias do Dr. Samir e do Dr. Samuel; um bloqueio; um pedido de
 remarcação aberto da Renata). Clínica `aurora`: catálogo próprio e 5 agendamentos. Outras: só catálogo.
 Inserção direta (sem notificações, eventos ou envio ao Google; `sync_state = disabled`).
+
+## Web
+
+Definição em `apps/web/src/modules/agenda/index.tsx` (`agendaWebModule`). Textos em `i18n.ts` (`agenda.*`,
+pt-BR); só tokens de tema (`event-surgery|consult|return`, `accent`, `warning-soft`…). Endpoints, parâmetros de URL
+e chaves TanStack em `api.ts` (`agendaPaths`, `AGENDA_PARAMS`, `agendaKeys`, todas sob `['agenda', …]`).
+
+### Paciente
+
+- **Aba “Agenda”** (`/agenda`, protótipo 4): “Minha agenda” com os próximos compromissos (bloco de data escuro para
+  cirurgia, linha “Sexta, internação às 06:00” / “Sábado, 10:00 · 30 min”, local), status, **Confirmar**
+  (otimista, desfeito se a API recusar), **Remarcar** (folha com mensagem + períodos preferidos; some com
+  `patientCanReschedule = false`) e “Adicionar ao calendário” (`.ics`). Toque no cartão abre a folha de detalhes
+  (internação, duração, profissional, local com “Abrir no mapa”, orientações). Seção “Recentes” e estado vazio.
+  `?appointment=<id>` (links das notificações) destaca o cartão e rola até ele.
+- **Início** (`homeSections`, ordem 30): com o `journey` ligado aparece só quando há compromisso aguardando
+  confirmação (“Confirme sua presença”); sem o `journey`, mostra sempre o próximo compromisso.
+
+### Equipe
+
+- **Agenda** (`/painel/agenda`, protótipo 6): grade semanal Seg–Sáb (dias/horário de `settings`), linhas de 56 px por
+  hora, navegação ‹ Hoje ›, filtro por profissional (`?profissional=`), semana em `?semana=AAAA-MM-DD`, legenda,
+  pílula “N pedidos de remarcação”, chip de sincronização do Google (só com o Google configurado) e “+ Novo
+  agendamento”. Sobreposições: faixas lado a lado; um item que começa ≥ 60 min depois de outro em andamento é
+  “aninhado” por cima, recuado (estilo Google Agenda). Horários ocupados vindos do Google aparecem como blocos
+  hachurados “Ocupado”. Painel lateral de detalhes (lembrete no WhatsApp via `wa.me`, lembrete pelo app quando o
+  chat está ligado, slot `patient.actions` — “Abrir conversa” do chat —, Remarcar, Cancelar, menu com realizado /
+  não compareceu / `.ics` / ficha). Sem seleção, o painel mostra a lista de pedidos de remarcação. No celular: seletor
+  de dias + lista do dia e detalhes em folha.
+- **Diálogo novo/editar**: paciente (busca) ou bloqueio de horário (sem paciente), tipo, profissional, data, início/fim (duração do tipo), horários livres
+  (`/availability`), internação (cirurgia), procedimento, local, observações, avisar o paciente. Conflito (`409
+  AGENDA_CONFLICT`) mostra os choques e **“Agendar mesmo assim”** (reenvia com `force: true`).
+- **Painel** (protótipo 5): KPIs “Cirurgias na próxima semana” e “Consultas hoje” (links para a agenda), painel
+  lateral “Hoje” e a ação principal `staff.dashboard.primaryAction` (“+ Novo agendamento”, abre o diálogo no lugar).
+- **Ficha do paciente → aba “Agenda”** (`?aba=agenda`): próximos/anteriores e “Novo agendamento” já com o paciente.
+  O slot `patient.actions` (fora da página da agenda) oferece “Ver na agenda” (próximo compromisso) ou “Novo
+  agendamento”.
+- **Configurações → Agenda** (`/painel/configuracoes/agenda`): Google Agenda (aviso “Google Agenda não configurado”
+  sem credenciais no servidor; conectar, mapear profissional → calendário, importar ocupados, sincronizar, desconectar),
+  tipos e locais (`agenda.manage`), dias/horário/intervalo, lembretes automáticos, remarcação pelo paciente e
+  privacidade dos eventos no Google. **Plataforma**: o mesmo formulário de ajustes dentro de Clínica → Módulos.
+- **Classes**: `cn` (core) é `clsx` puro, sem `tailwind-merge`; sobrescrever altura/peso/cor de um `Button` do core
+  por `className` não funciona de forma confiável. Os botões com medidas do protótipo usam strings próprias em
+  `components/parts.tsx` (`panelButtonClasses`, `primaryActionClasses`, `chipClasses`…). Alvos de toque ≥ 44 px
+  (pílulas de 40 px visuais têm área de toque estendida com `after:`).
+
+### Tempo real, cache e degradação
+
+- `useAgendaStaffRealtime()` (`agenda:appointment`, `agenda:reschedule-request`, `agenda:sync`) invalida grade, hoje,
+  KPIs, pedidos, abas de paciente e disponibilidade (`cancelRefetch: false`); `agenda:sync` atualiza o estado do
+  chip do Google e recarrega os bloqueios externos da grade e a disponibilidade. `useAgendaPatientRealtime()` invalida `['agenda','patient']`.
+- Otimista: confirmar (paciente), cancelar (sai da grade/“Hoje” na hora), marcar realizado/não compareceu e resolver
+  pedido de remarcação — tudo desfeito em caso de erro. Criar/editar esperam a API (por causa do 409 de conflito).
+- Módulos desligados: sem `chat`, nada de lembrete pelo app nem “Abrir conversa”; sem `journey`, sem fase/pendência
+  no detalhe e a Home mostra sempre o próximo compromisso; sem Google configurado, só o aviso nas configurações.
+
+### Testes e telas
+
+- API: `DATABASE_URL_TEST=... pnpm --filter @jornada/api exec vitest run src/modules/agenda` — equipe, paciente,
+  catálogo, jobs, Google (fake), seed, unidades e `agenda.regressions.test.ts` (concorrência: agendamentos
+  simultâneos no mesmo horário, revisões, pedidos de remarcação simultâneos; restaurar `no_show`; mais de 200
+  pedidos; privacidade dos títulos externos).
+- `pnpm --filter @jornada/web exec vitest run src/modules/agenda` — tempo/fuso, semana, layout das faixas e
+  aninhamento, formatação e erros de conflito, formulário, rascunho de configurações, i18n (chaves usadas ×
+  dicionário), definição do módulo, página do paciente (confirmar otimista e desfeito no 409, remarcar, vazio, Home),
+  equipe (KPIs, Hoje, grade, detalhe, lembretes, cancelamento otimista desfeito, degradação sem chat, somente
+  leitura, lista no celular, conflito + “Agendar mesmo assim”) e configurações (aviso do Google, mapeamento).
+  Infra comum em `test/render.tsx` (providers reais + `fetch` por tabela de rotas) e `test/fixtures.ts`.
+- Capturas (Playwright, paciente 390×844, equipe 1440×900 e 375 px; Fadel e Aurora) em `docs/screenshots/agenda/`.

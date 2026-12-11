@@ -138,5 +138,10 @@ describe('chat — settings and payloads', () => {
     expect(() => decodeCursor('bad')).toThrow(expect.objectContaining({ statusCode: 400 }));
     expect(() => decodeCursor(Buffer.from(`2026-12-10|${c.id}`).toString('base64url'))).toThrow();
     expect(() => decodeCursor(Buffer.from(`${c.ts}|nope`).toString('base64url'))).toThrow();
+    // Regression: the detail path used to be `query.cursor` whatever the parameter was called.
+    expect(() => decodeCursor('bad', 'before')).toThrow(
+      expect.objectContaining({ details: [{ path: 'querystring.before', message: 'Cursor inválido' }] }),
+    );
+    expect(() => decodeCursor('bad')).toThrow(expect.objectContaining({ details: [expect.objectContaining({ path: 'querystring.cursor' })] }));
   });
 });

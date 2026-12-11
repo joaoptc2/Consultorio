@@ -89,8 +89,10 @@ function ChatSettingsForm() {
   const focusFirstError = () =>
     requestAnimationFrame(() => {
       const field = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
-      field?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      field?.focus({ preventScroll: true });
+      if (!field) return;
+      // `scrollIntoView` is missing in some embedded/test DOMs; focusing still works there.
+      if (typeof field.scrollIntoView === 'function') field.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      field.focus({ preventScroll: true });
     });
 
   const onChange = (next: ChatSettings) => {

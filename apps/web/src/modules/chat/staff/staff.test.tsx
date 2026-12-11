@@ -1,9 +1,11 @@
-import type { ChatConversationSummary, StaffDto } from '@jornada/shared';
+import { CHAT_SOCKET_EVENTS, type ChatConversationSummary, type ChatMessagePage, type StaffDto } from '@jornada/shared';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useStaffChatBadge } from '../badges';
 import { clearPendingMessages } from '../lib/pending';
 import { ANA, IDS, SAMIR, detail, message, quickReply, summary } from '../test/fixtures';
-import { STAFF_PERMISSIONS, type SocketHandlers, json, renderChat } from '../test/render';
+import { STAFF_PERMISSIONS, type SocketHandlers, emitTo, json, renderChat } from '../test/render';
 import InboxPage from './InboxPage';
 import { OpenConversationAction } from './OpenConversationAction';
 import { PatientChatTab } from './PatientChatTab';
@@ -153,6 +155,44 @@ describe('team inbox (/painel/mensagens)', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: /Remover filtro/ })).not.toBeInTheDocument());
   });
 
+  it('prefixes the preview with “Você” for team messages and “Automática” for system ones', async () => {
+    const auto = summary({
+      patient: { id: '00000000-0000-4000-8000-0000000000a3', name: 'Juliana Prado', avatarUrl: null, status: 'active' },
+      lastMessageSenderType: 'system',
+      lastMessagePreview: 'Recebemos sua mensagem fora do horário.',
+    });
+    const team = summary({
+      patient: { id: '00000000-0000-4000-8000-0000000000a4', name: 'Beatriz Lima', avatarUrl: null, status: 'active' },
+      lastMessageSenderType: 'staff',
+      lastMessagePreview: 'Está tudo bem com o curativo.',
+    });
+    renderChat(<InboxPage />, {
+      role: 'staff',
+      path: '/painel/mensagens',
+      pattern: '/painel/mensagens/*',
+      routes: inboxRoutes({ 'GET /api/m/chat/conversations': { items: [auto, team], nextCursor: null } }),
+    });
+    expect(await screen.findByText('Automática: Recebemos sua mensagem fora do horário.')).toBeInTheDocument();
+    expect(screen.getByText('Você: Está tudo bem com o curativo.')).toBeInTheDocument();
+    expect(screen.queryByText(/^Você: Recebemos/)).not.toBeInTheDocument();
+  });
+
+  it('hides the attachment button when the clinic turned attachments off', async () => {
+    const first = renderChat(<InboxPage />, { role: 'staff', path: `/painel/mensagens/${IDS.conversation}`, pattern: '/painel/mensagens/*', routes: inboxRoutes() });
+    expect(await screen.findByRole('textbox', { name: 'Responder como Ana · Atendimento' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Anexar foto ou PDF' })).toBeInTheDocument();
+    first.unmount();
+    renderChat(<InboxPage />, {
+      role: 'staff',
+      path: `/painel/mensagens/${IDS.conversation}`,
+      pattern: '/painel/mensagens/*',
+      routes: inboxRoutes(),
+      chatSettings: { allowAttachments: false },
+    });
+    expect(await screen.findByRole('textbox', { name: 'Responder como Ana · Atendimento' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Anexar foto ou PDF' })).not.toBeInTheDocument();
+  });
+
   it('shows the empty state of an empty inbox', async () => {
     renderChat(<InboxPage />, { role: 'staff', path: '/painel/mensagens', pattern: '/painel/mensagens/*', routes: inboxRoutes({ 'GET /api/m/chat/conversations': { items: [], nextCursor: null } }) });
     expect(await screen.findByText('Nenhuma conversa ainda')).toBeInTheDocument();
@@ -166,6 +206,64 @@ describe('team inbox (/painel/mensagens)', () => {
       routes: inboxRoutes({ 'GET /api/m/chat/conversations/00000000-0000-4000-8000-00000000dead': json(404, { error: { code: 'NOT_FOUND', message: 'Conversa não encontrada' } }) }),
     });
     expect(await screen.findByText('Ela pode ter sido removida ou pertencer a outra clínica.')).toBeInTheDocument();
+  });
+});
+
+describe('inbox cache across screens', () => {
+  /** Inbox ↔ another staff page with the sidebar (and its badge hook) mounted, like the real shell. */
+  function SidebarHost() {
+    const badge = useStaffChatBadge();
+    return <p>Painel · {badge ?? 0} conversas</p>;
+  }
+  function Shell() {
+    const [inbox, setInbox] = useState(true);
+    return (
+      <>
+        <button type="button" onClick={() => setInbox((v) => !v)}>
+          alternar
+        </button>
+        {inbox ? <InboxPage /> : <SidebarHost />}
+      </>
+    );
+  }
+
+  // Regression: lists and threads stayed "fresh" (staleTime) after leaving the inbox, so a patient
+  // message received on another page was missing from both when the inbox was opened again.
+  it('shows a patient message that arrived while the user was on another page', async () => {
+    const base = inboxRoutes();
+    const firstPage = base[`GET /api/m/chat/conversations/${IDS.conversation}/messages`] as ChatMessagePage;
+    const list = base['GET /api/m/chat/conversations'] as { items: ChatConversationSummary[]; nextCursor: null };
+    const late = message({ body: 'Posso levar o exame na consulta?', senderType: 'patient', createdAt: new Date().toISOString() });
+    const updatedRow: ChatConversationSummary = { ...list.items[0]!, unreadCount: 1, lastMessageAt: late.createdAt, lastMessagePreview: late.body, lastMessageSenderType: 'patient' };
+    let arrived = false;
+    renderChat(<Shell />, {
+      role: 'staff',
+      path: `/painel/mensagens/${IDS.conversation}`,
+      pattern: '/painel/mensagens/*',
+      routes: {
+        ...base,
+        'GET /api/m/chat/conversations': () => (arrived ? { items: [updatedRow, list.items[1]!], nextCursor: null } : list),
+        [`GET /api/m/chat/conversations/${IDS.conversation}/messages`]: () =>
+          arrived ? { items: [...firstPage.items, late], nextCursor: null } : firstPage,
+        'GET /api/m/chat/unread-count': () => ({ count: arrived ? 5 : 4, conversations: arrived ? 3 : 2 }),
+      },
+    });
+    const thread = await screen.findByRole('region', { name: 'Conversa com Mariana Costa' });
+    await within(thread).findByText('Perfeito. Sua avaliação anestésica ficou para 12/12.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'alternar' }));
+    expect(await screen.findByText('Painel · 2 conversas')).toBeInTheDocument();
+    arrived = true;
+    act(() =>
+      emitTo(socket.handlers, CHAT_SOCKET_EVENTS.message, { conversationId: IDS.conversation, patientId: IDS.patient, message: late, conversation: updatedRow }),
+    );
+    expect(await screen.findByText('Painel · 3 conversas')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'alternar' }));
+    const rows = within(await screen.findByRole('list', { name: 'Conversas' }));
+    expect(await rows.findByText('Posso levar o exame na consulta?')).toBeInTheDocument();
+    const reopened = await screen.findByRole('region', { name: 'Conversa com Mariana Costa' });
+    expect(await within(reopened).findByText('Posso levar o exame na consulta?')).toBeInTheDocument();
   });
 });
 

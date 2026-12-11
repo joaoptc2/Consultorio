@@ -15,7 +15,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/core/auth';
 import { emitSocket, useSocketEvent } from '@/core/realtime';
 import { chatKeys } from '../api';
-import { invalidateStaffCounters, patchSummary, putMessage, putSummary } from './cache';
+import { invalidateStaffCounters, markStaffConversationStale, markUnobservedStale, patchSummary, putMessage, putSummary } from './cache';
 
 /** Typing indicators expire if the “stopped typing” event is lost. */
 const TYPING_TTL_MS = 6000;
@@ -162,18 +162,33 @@ export function usePatientChatRealtime(messagesKey: QueryKey, onReconnect: () =>
   return Boolean(typingMap.team);
 }
 
-/** Bottom-bar badge: keeps the patient's unread count live outside the chat screen. */
+/**
+ * Bottom-bar badge: keeps the patient's unread count live outside the chat screen, and marks the
+ * cached conversation/messages stale so the chat shows (and marks read) what arrived meanwhile.
+ */
 export function usePatientBadgeRealtime() {
   const queryClient = useQueryClient();
+  const markThreadStale = () => {
+    markUnobservedStale(queryClient, chatKeys.patientConversation);
+    markUnobservedStale(queryClient, chatKeys.patientMessages);
+  };
   useSocketEvent<ChatMessageEvent>(CHAT_SOCKET_EVENTS.message, (event) => {
-    if (event?.message && event.message.senderType !== 'patient') {
-      void queryClient.invalidateQueries({ queryKey: chatKeys.patientUnread });
-    }
+    if (!event?.message) return;
+    markThreadStale();
+    if (event.message.senderType !== 'patient') void queryClient.invalidateQueries({ queryKey: chatKeys.patientUnread });
+  });
+  useSocketEvent<ChatMessageEvent>(CHAT_SOCKET_EVENTS.messageUpdated, (event) => {
+    if (event?.message) markUnobservedStale(queryClient, chatKeys.patientMessages);
   });
   useSocketEvent<ChatReadEvent>(CHAT_SOCKET_EVENTS.read, (event) => {
-    if (event?.reader === 'patient') queryClient.setQueryData<number>(chatKeys.patientUnread, 0);
+    if (!event) return;
+    markUnobservedStale(queryClient, chatKeys.patientConversation);
+    if (event.reader === 'patient') queryClient.setQueryData<number>(chatKeys.patientUnread, 0);
   });
-  useOnSocketReconnect(() => void queryClient.invalidateQueries({ queryKey: chatKeys.patientUnread }));
+  useOnSocketReconnect(() => {
+    markThreadStale();
+    void queryClient.invalidateQueries({ queryKey: chatKeys.patientUnread });
+  });
 }
 
 // ------------------------------------------------------------------------------------ staff
@@ -242,12 +257,30 @@ export function useStaffInboxRealtime() {
   return typingMap;
 }
 
-/** Nav badge / KPI: refresh counters when anything changes in the inbox. */
+/**
+ * Nav badge / KPI: refresh counters when anything changes in the inbox, and mark the cached
+ * lists/threads that are not on screen stale so they refetch when the inbox is opened again.
+ */
 export function useStaffCountersRealtime() {
   const queryClient = useQueryClient();
   const refresh = () => invalidateStaffCounters(queryClient);
-  useSocketEvent(CHAT_SOCKET_EVENTS.message, refresh);
-  useSocketEvent(CHAT_SOCKET_EVENTS.read, refresh);
-  useSocketEvent(CHAT_SOCKET_EVENTS.conversation, refresh);
-  useOnSocketReconnect(refresh);
+  useSocketEvent<ChatMessageEvent>(CHAT_SOCKET_EVENTS.message, (event) => {
+    refresh();
+    if (event?.conversationId) markStaffConversationStale(queryClient, event.conversationId, { messages: true });
+  });
+  useSocketEvent<ChatMessageEvent>(CHAT_SOCKET_EVENTS.messageUpdated, (event) => {
+    if (event?.conversationId) markStaffConversationStale(queryClient, event.conversationId, { messages: true });
+  });
+  useSocketEvent<ChatReadEvent>(CHAT_SOCKET_EVENTS.read, (event) => {
+    refresh();
+    if (event?.conversationId) markStaffConversationStale(queryClient, event.conversationId, { messages: false });
+  });
+  useSocketEvent<ChatConversationEvent>(CHAT_SOCKET_EVENTS.conversation, (event) => {
+    refresh();
+    if (event?.conversation) markStaffConversationStale(queryClient, event.conversation.id, { messages: false });
+  });
+  useOnSocketReconnect(() => {
+    refresh();
+    markUnobservedStale(queryClient, chatKeys.staff);
+  });
 }

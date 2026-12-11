@@ -10,9 +10,9 @@ import { Suspense, lazy, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '@/core/auth';
 import { useT } from '@/core/i18n';
-import { Button, Skeleton, useToast } from '@/core/ui';
+import { Skeleton, useToast } from '@/core/ui';
 import { STAFF_AGENDA_PATH, staffAppointmentPath } from '../api';
-import { panelButtonClasses } from '../components/parts';
+import { panelButtonClasses, primaryActionClasses } from '../components/parts';
 import { usePatientNextAppointment } from '../hooks/queries';
 
 const AppointmentDialog = lazy(() => import('./AppointmentDialog').then((m) => ({ default: m.AppointmentDialog })));
@@ -51,9 +51,10 @@ export function PrimaryActionSlot() {
   if (!can('agenda.write')) return null;
   return (
     <>
-      <Button leftIcon={Plus} className="h-11 px-[1.375rem] text-[0.9375rem] font-bold" onClick={() => setOpen(true)}>
+      <button type="button" className={primaryActionClasses} onClick={() => setOpen(true)}>
+        <Plus className="size-[1.125rem]" strokeWidth={2.25} aria-hidden="true" />
         {t('agenda.staff.new')}
-      </Button>
+      </button>
       <LazyNewAppointmentDialog open={open} onOpenChange={setOpen} />
     </>
   );

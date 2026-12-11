@@ -12,6 +12,18 @@ describe('markdown', () => {
     expect(safeHref('data:text/html,x')).toBeNull();
   });
 
+  it('refuses paths that browsers resolve as protocol-relative (regression: /\\host open redirect)', () => {
+    expect(safeHref('/\\evil.example')).toBeNull();
+    expect(safeHref('/\\/evil.example')).toBeNull();
+    expect(safeHref('/\t/evil.example')).toBeNull();
+    expect(safeHref('/\n/evil.example')).toBeNull();
+    expect(safeHref('https://ok.example/a\\b')).toBeNull();
+    expect(safeHref('/orientacoes/jejum?x=1#topo')).toBe('/orientacoes/jejum?x=1#topo');
+    const { container } = render(<Markdown source={'[Ver](/\\evil.example)'} />);
+    expect(container.querySelector('a')).toBeNull();
+    expect(screen.getByText('Ver')).toBeInTheDocument();
+  });
+
   it('parses inline marks', () => {
     expect(parseInline('**forte** e *leve* e `cod`')).toEqual([
       { type: 'strong', children: [{ type: 'text', text: 'forte' }] },

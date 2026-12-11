@@ -11,7 +11,7 @@ import { type InboxListParams, staffConversationPath } from '../api';
 import type { TypingInfo } from '../hooks/realtime';
 import { useConversationList } from '../hooks/queries';
 import { listTimeLabel } from '../lib/format';
-import { flattenConversations } from '../lib/messages';
+import { flattenConversations, inboxPreviewKind } from '../lib/messages';
 import { ChannelTag } from './ChannelTag';
 
 interface RowProps {
@@ -26,13 +26,16 @@ interface RowProps {
 const ConversationRow = memo(function ConversationRow({ conversation: c, selected, typing, search, timeZone, now }: RowProps) {
   const t = useT();
   const unread = c.unreadCount > 0;
+  const previewKind = inboxPreviewKind(c);
   const preview = typing
     ? t('chat.inbox.typing')
-    : c.lastMessagePreview
-      ? c.lastMessageSenderType && c.lastMessageSenderType !== 'patient'
-        ? t('chat.inbox.previewTeam', { text: c.lastMessagePreview })
-        : c.lastMessagePreview
-      : t('chat.inbox.noMessages');
+    : previewKind === 'team'
+      ? t('chat.inbox.previewTeam', { text: c.lastMessagePreview ?? '' })
+      : previewKind === 'system'
+        ? t('chat.inbox.previewSystem', { text: c.lastMessagePreview ?? '' })
+        : previewKind === 'patient'
+          ? c.lastMessagePreview
+          : t('chat.inbox.noMessages');
   const time = c.lastMessageAt ? listTimeLabel(c.lastMessageAt, timeZone, now, t('chat.time.yesterday')) : '';
 
   return (

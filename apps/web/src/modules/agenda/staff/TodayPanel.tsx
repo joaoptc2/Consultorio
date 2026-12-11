@@ -28,14 +28,15 @@ function TodayPanelContent() {
   const items = query.data?.items.filter((a) => a.status !== 'cancelled') ?? [];
 
   return (
-    <Card as="section" padding="none" className="px-5 pb-5 pt-[1.375rem] sm:px-5" aria-labelledby="agenda-today-title">
+    <Card as="section" padding="none" className="px-5 pb-5 pt-6 sm:pt-[1.625rem]" aria-labelledby="agenda-today-title">
       <div className="mb-3.5 flex items-baseline justify-between gap-3">
-        <h2 id="agenda-today-title" className="text-[1.125rem] font-bold leading-tight text-text">
+        <h2 id="agenda-today-title" className="font-sans text-[1.125rem] font-bold leading-tight text-text">
           {t('agenda.today.title')}
         </h2>
+        {/* 13px link (prototype 5); the invisible ::after keeps a 44px target without growing the row. */}
         <Link
           to={STAFF_AGENDA_PATH}
-          className="inline-flex min-h-11 items-center text-[0.9375rem] font-semibold text-text underline decoration-1 underline-offset-4 hover:decoration-2"
+          className="relative rounded-sm text-[0.8125rem] font-semibold text-text underline decoration-1 underline-offset-4 outline-none after:absolute after:-inset-x-2 after:-inset-y-3.5 after:content-[''] hover:decoration-2 focus-visible:ring-2 focus-visible:ring-primary"
         >
           {t('agenda.today.viewAgenda')}
         </Link>
@@ -58,12 +59,12 @@ function TodayPanelContent() {
               <li key={appointment.id}>
                 <Link
                   to={staffAppointmentPath(appointment.id)}
-                  className="grid grid-cols-[3.75rem_minmax(0,1fr)] items-start rounded-[calc(var(--jr-radius-card)*0.75)] bg-surface-muted px-3 py-2.5 outline-none transition-colors hover:bg-border/60 focus-visible:ring-2 focus-visible:ring-primary"
+                  className="grid min-h-14 grid-cols-[3.75rem_minmax(0,1fr)] items-start rounded-[calc(var(--jr-radius-card)*0.75)] bg-surface-muted px-3 py-[0.6875rem] outline-none transition-colors hover:bg-border/60 focus-visible:ring-2 focus-visible:ring-primary"
                 >
-                  <span className="text-[0.9375rem] font-bold leading-[1.35] tabular-nums text-text">{formatTime(appointment.startsAt, timeZone)}</span>
+                  <span className="text-[0.8125rem] font-bold leading-[1.125rem] text-text">{formatTime(appointment.startsAt, timeZone)}</span>
                   <span className="min-w-0">
-                    <span className="block text-[0.9375rem] font-bold leading-[1.35] text-text">{lines.title}</span>
-                    {lines.subtitle ? <span className="block text-[0.875rem] leading-[1.35] text-text-muted">{lines.subtitle}</span> : null}
+                    <span className="block text-[0.8125rem] font-bold leading-[1.125rem] text-text">{lines.title}</span>
+                    {lines.subtitle ? <span className="block text-[0.75rem] leading-4 text-text-muted">{lines.subtitle}</span> : null}
                   </span>
                 </Link>
               </li>

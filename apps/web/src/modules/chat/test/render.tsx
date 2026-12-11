@@ -61,13 +61,18 @@ export interface RenderOptions {
   pattern?: string;
   /** `"GET /api/m/chat/me/conversation"` → JSON body (or a function returning one / a Response). */
   routes?: RouteTable;
+  /** Overrides of the chat public settings in the bootstrap (e.g. `{ allowAttachments: false }`). */
+  chatSettings?: Record<string, unknown>;
 }
 
 export const PATIENT_PERMISSIONS: Permission[] = ['chat.self'];
 export const STAFF_PERMISSIONS: Permission[] = ['chat.read', 'chat.reply', 'chat.assign', 'staff.read', 'patients.read'];
 
 export function renderChat(ui: ReactNode, options: RenderOptions = {}) {
-  const { role = 'patient', permissions = role === 'patient' ? PATIENT_PERMISSIONS : STAFF_PERMISSIONS, path = '/', pattern, routes = {} } = options;
+  const { role = 'patient', permissions = role === 'patient' ? PATIENT_PERMISSIONS : STAFF_PERMISSIONS, path = '/', pattern, routes = {}, chatSettings } = options;
+  const modules = chatSettings
+    ? bootstrap.modules.map((m) => (m.key === 'chat' ? { ...m, settings: { ...m.settings, ...chatSettings } } : m))
+    : bootstrap.modules;
   document.cookie = 'jr_s=1; path=/';
   const me = role === 'patient' ? MARIANA : ANA;
   const calls: { method: string; path: string; body: unknown }[] = [];
@@ -112,7 +117,7 @@ export function renderChat(ui: ReactNode, options: RenderOptions = {}) {
   const utils = render(
     <QueryClientProvider client={client}>
       <TenantProvider bootstrap={bootstrap}>
-        <ModulesProvider registered={[chatWebModule]} bootstrapModules={bootstrap.modules}>
+        <ModulesProvider registered={[chatWebModule]} bootstrapModules={modules}>
           <I18nProvider modules={[chatWebModule]}>
             <ToastProvider>
               <MemoryRouter initialEntries={[path]}>

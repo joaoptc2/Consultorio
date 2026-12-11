@@ -102,7 +102,7 @@ export function AppointmentDetailSheet({
           ) : null}
           {appointment.patientNotes ? (
             <section className="rounded-input bg-surface-muted px-4 py-3">
-              <h3 className="text-sm font-bold text-text">{t('agenda.patient.detail.notes')}</h3>
+              <h3 className="font-sans text-sm font-bold text-text">{t('agenda.patient.detail.notes')}</h3>
               <p className="mt-1 whitespace-pre-line text-[0.9375rem] leading-relaxed text-text">{appointment.patientNotes}</p>
             </section>
           ) : null}

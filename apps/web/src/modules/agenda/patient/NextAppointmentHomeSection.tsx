@@ -41,7 +41,7 @@ export function NextAppointmentHomeSection() {
   return (
     <section aria-labelledby={titleId} className="mt-8">
       <div className="mb-3 flex items-baseline justify-between gap-3">
-        <h2 id={titleId} className="text-[1.0625rem] font-bold leading-tight text-text">
+        <h2 id={titleId} className="font-sans text-[1.0625rem] font-bold leading-tight text-text">
           {appointment.canConfirm ? t('agenda.home.confirmTitle') : t('agenda.home.nextTitle')}
         </h2>
         <Link to={PATIENT_AGENDA_PATH} className="inline-flex h-11 items-center text-[0.875rem] font-semibold text-text-muted underline-offset-4 hover:text-text hover:underline">
@@ -62,7 +62,7 @@ export function NextAppointmentHomeSection() {
           <StatusBadge status={appointment.status} />
           {appointment.canConfirm ? (
             <Button
-              className="px-5 text-[0.9375rem] font-bold"
+              className="px-5"
               loading={confirm.isPending}
               onClick={() =>
                 confirm.mutate(appointment.id, {

@@ -255,6 +255,24 @@ describe('journey — staff endpoints', () => {
     expect(unknown.status).toBe(404);
   });
 
+  it('pending label follows the phase: no exam pendency in evaluation (regression), back once pre-op', async () => {
+    const w = await journeyWorld(t);
+    const c = await sampleCase(t, w, { surgeryDays: null });
+    expect(c.status).toBe('evaluation');
+    expect(c.phase.key).toBe('evaluation');
+    expect(c.pendingLabel).toBeNull();
+    const summary = await call<JourneyPatientSummaryResponse>(w.staff, 'GET', `/patients/${w.patient.id}/summary`);
+    expect(summary.body.summary).toMatchObject({ phaseLabel: 'Avaliação feita', pendingLabel: null });
+    const service = await t.core.services.require('journey').getPatientSummary(w.tenant.id, w.patient.id);
+    expect(service).toMatchObject({ caseId: c.id, pendingLabel: null });
+
+    const scheduled = await call<JourneyCaseDetailDto>(w.staff, 'PATCH', `/cases/${c.id}`, { surgeryAt: dayAt(8).toISOString() });
+    expect(scheduled.status).toBe(200);
+    expect(scheduled.body.pendingLabel).toBe('Hemograma, coagulograma, glicemia e ECG');
+    const after = await call<JourneyPatientSummaryResponse>(w.staff, 'GET', `/patients/${w.patient.id}/summary`);
+    expect(after.body.summary?.pendingLabel).toBe('Hemograma, coagulograma, glicemia e ECG');
+  });
+
   // ---------------------------------------------------------------------------------------------- update
 
   it('changing surgeryAt recalculates automatic due dates, keeps manual ones and notifies the patient', async () => {

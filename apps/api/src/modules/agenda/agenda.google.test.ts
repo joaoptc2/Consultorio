@@ -532,7 +532,14 @@ describe('agenda — Google pull (Google → app)', () => {
       end: { dateTime: iso(at(6, '09:00')) },
       extendedProperties: { private: { [GOOGLE_PROP_TENANT]: '00000000-0000-4000-8000-000000000000', [GOOGLE_PROP_APPOINTMENT]: '00000000-0000-4000-8000-000000000001' } },
     });
+    t.realtime.reset();
     await pull(w);
+    // New busy blocks reach the team grid in real time (agenda:sync → the web refetches external events).
+    expect(t.realtime.to(rooms.staff(w.tenant.id), AGENDA_SOCKET_EVENTS.sync)).toHaveLength(1);
+    // Nothing changed in Google → no event.
+    t.realtime.reset();
+    await pull(w);
+    expect(t.realtime.to(rooms.staff(w.tenant.id), AGENDA_SOCKET_EVENTS.sync)).toHaveLength(0);
 
     const list = await t.app.inject({ method: 'GET', url: `${BASE}/external-events?from=${iso(at(0, '00:00'))}&to=${iso(at(30, '00:00'))}`, headers: sh });
     const items = list.json().items as { title: string | null; startsAt: string; allDay: boolean; professionalId: string }[];
@@ -553,8 +560,10 @@ describe('agenda — Google pull (Google → app)', () => {
     expect((await t.app.inject({ method: 'POST', url: `${BASE}/appointments`, headers: sh, payload: consultBody(w, 5, '14:30') })).statusCode).toBe(201);
 
     fake.externalCancel(CAL, dentist.id);
+    t.realtime.reset();
     await pull(w);
     expect(await t.db.select().from(agendaExternalEvents).where(eq(agendaExternalEvents.googleEventId, dentist.id))).toHaveLength(0);
+    expect(t.realtime.to(rooms.staff(w.tenant.id), AGENDA_SOCKET_EVENTS.sync)).toHaveLength(1);
 
     // importExternal off → external events dropped and no longer imported.
     const off = await t.app.inject({

@@ -58,7 +58,7 @@ export default function PatientAgendaPage() {
       <PageHeader eyebrow={t('agenda.patient.eyebrow')} title={t('agenda.patient.title')} />
 
       {query.isPending ? (
-        <div className="mt-6 flex flex-col gap-[1.125rem]" aria-busy="true">
+        <div className="mt-5 flex flex-col gap-5" aria-busy="true">
           <AppointmentCardSkeleton />
           <AppointmentCardSkeleton />
           <AppointmentCardSkeleton />
@@ -75,7 +75,7 @@ export default function PatientAgendaPage() {
       ) : (
         <>
           {query.data.upcoming.length > 0 ? (
-            <ul className="mt-6 flex flex-col gap-[1.125rem]">
+            <ul className="mt-5 flex flex-col gap-5">
               {query.data.upcoming.map((appointment) => (
                 <li key={appointment.id}>
                   <AppointmentCard

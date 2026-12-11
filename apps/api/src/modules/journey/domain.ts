@@ -715,7 +715,7 @@ export class JourneyDomain {
       nextStepNote: row.nextStepNote,
       nextStep: next?.text ?? null,
       nextStepSource: next?.source ?? null,
-      pendingLabel: isActiveStatus(row.status) ? computePendingLabel(content.exams, content.tasks, c) : null,
+      pendingLabel: isActiveStatus(row.status) ? computePendingLabel(row, content.exams, content.tasks, c) : null,
       daysUntilSurgery: days,
       postOpDay: phase.postOpDay,
       surgeryAppointmentId: row.surgeryAppointmentId,
@@ -1021,7 +1021,7 @@ export class JourneyDomain {
         status: row.status as JourneyCaseStatusValue,
         phaseLabel: phase.label,
         phaseTone: phase.tone,
-        pendingLabel: computePendingLabel(data.exams, data.tasks, c),
+        pendingLabel: computePendingLabel(row, data.exams, data.tasks, c),
         nextStep: next?.text ?? null,
       });
     }

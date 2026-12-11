@@ -60,6 +60,10 @@ Tabelas do contrato, todas com `tenant_id` + índice. Diferenças/acréscimos:
 - **Próximo passo**: `next_step_note` ou calculado (“Agendar data da cirurgia”, “Cobrar hemograma e coagulograma”,
   “Revisar 2 exames enviados”, “Lembrar paciente: …”, “Confirmar horário de internação”, “Acompanhar a cirurgia de
   hoje”, “Aguardando foto do 3º curativo”, “Retorno de 7 dias amanhã, 14:00”).
+- **Pendência** (slot `patient.summary`, aba Jornada, agenda): coerente com a fase — exames obrigatórios a enviar só
+  antes da cirurgia e fora de `evaluation` (os exames copiados do modelo não vencem enquanto a cirurgia nem foi
+  marcada e perdem o sentido depois dela); senão tarefas obrigatórias vencidas **da fase atual** (uma tarefa de pré
+  nunca marcada não aparece no pós); `null` quando nada está pendente ou o caso está encerrado.
 - **KPI “Exames pendentes”**: exames obrigatórios não aprovados (inclui enviados aguardando revisão) de casos ativos com
   cirurgia entre hoje e hoje + `pendingExamsWindowDays`.
 - **Arquivos**: o app envia por `POST /api/files` (purpose `journey.exam` ou `journey.task_upload`) e depois anexa os
@@ -126,6 +130,9 @@ Endpoints e chaves TanStack em `api.ts` (`journeyPaths`, `journeyKeys`; toda cha
   procedimentos (modelo padrão, ativo). Lembretes/KPI/envio pelo app ficam no formulário genérico de Módulos.
 - **Slots**: `patient.summary` (`{ patientId, compact? }` — completo na ficha, compacto no chat/agenda; não
   renderiza nada sem `journey.cases.read`) e `patient.header.badges` (pílula da fase).
+- **Classes**: `cn` (core) é `clsx` puro, sem `tailwind-merge` — duas classes da mesma propriedade disputam pela ordem
+  da folha de estilos. Por isso o slot de resumo escolhe **uma** cor por linha (`tone`) e as sobreposições da
+  geometria do `Badge`/`Skeleton` do core usam o modificador `!` (ex.: `rounded-[0.875rem]!`).
 
 ### Tempo real e cache
 
@@ -139,6 +146,7 @@ Endpoints e chaves TanStack em `api.ts` (`journeyPaths`, `journeyKeys`; toda cha
 ### Testes e telas
 
 - `pnpm --filter @jornada/web exec vitest run src/modules/journey` — formatação/datas (inclui DST), formulários,
-  markdown seguro, chaves de i18n usadas × dicionário, cache/otimismo, Home do paciente, aba Jornada (aprovar,
+  markdown seguro (links só http(s)/mailto/tel/caminho do site; recusa `//host`, `/\host`, espaços e caracteres de
+  controle), chaves de i18n usadas × dicionário, cache/otimismo, Home do paciente, aba Jornada (aprovar,
   recusar com motivo, marcar tarefa, somente leitura, criar jornada), slot de resumo e pré-visualização de arquivos.
 - Capturas (Playwright, 390×844 paciente e 1440×900 / 375 equipe, Fadel e Aurora) em `docs/screenshots/journey/`.

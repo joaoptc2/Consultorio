@@ -19,7 +19,7 @@ import { GoogleSection } from './GoogleSection';
 function SectionTitle({ id, title, description }: { id: string; title: string; description: string }) {
   return (
     <div className="mb-5">
-      <h2 id={id} className="text-[1.0625rem] font-bold text-text">
+      <h2 id={id} className="font-sans text-[1.0625rem] font-bold text-text">
         {title}
       </h2>
       <p className="mt-0.5 text-sm text-text-muted">{description}</p>

@@ -198,7 +198,7 @@ function GoogleSectionContent({ status, mode }: { status: AgendaGoogleStatusDto;
       {/* Connected accounts */}
       <section aria-labelledby="agenda-google-connections" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 id="agenda-google-connections" className="text-[0.9375rem] font-bold text-text">
+          <h3 id="agenda-google-connections" className="font-sans text-[0.9375rem] font-bold text-text">
             {t('agenda.settings.google.connections')}
           </h3>
           {showConnect ? (
@@ -240,7 +240,7 @@ function GoogleSectionContent({ status, mode }: { status: AgendaGoogleStatusDto;
       {manageable.length > 0 && professionals.length > 0 ? (
         <section aria-labelledby="agenda-google-mapping" className="flex flex-col gap-3">
           <div>
-            <h3 id="agenda-google-mapping" className="text-[0.9375rem] font-bold text-text">
+            <h3 id="agenda-google-mapping" className="font-sans text-[0.9375rem] font-bold text-text">
               {t('agenda.settings.google.mapping')}
             </h3>
             <p className="mt-0.5 text-sm text-text-muted">{t('agenda.settings.google.mappingHint')}</p>
@@ -302,7 +302,7 @@ function GoogleSectionContent({ status, mode }: { status: AgendaGoogleStatusDto;
         </section>
       ) : status.links.length > 0 ? (
         <section aria-labelledby="agenda-google-links" className="flex flex-col gap-2">
-          <h3 id="agenda-google-links" className="text-[0.9375rem] font-bold text-text">
+          <h3 id="agenda-google-links" className="font-sans text-[0.9375rem] font-bold text-text">
             {t('agenda.google.links')}
           </h3>
           <ul className="flex flex-col gap-2">

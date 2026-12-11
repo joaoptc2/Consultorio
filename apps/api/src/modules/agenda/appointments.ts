@@ -1,4 +1,4 @@
-import { type SQL, and, asc, count, eq, gt, gte, inArray, lt, lte, ne, notInArray, sql } from 'drizzle-orm';
+import { type SQL, and, asc, count, desc, eq, gt, gte, inArray, lt, lte, ne, notInArray, sql } from 'drizzle-orm';
 import {
   AGENDA_BLOCKING_STATUSES,
   AGENDA_ERROR_CODES,
@@ -47,6 +47,7 @@ import { buildIcs } from './ics.js';
 import { appointmentLabel, defaultReminderText, firstName, reminderVars, shortName, whenAndWhere } from './labels.js';
 import {
   type AppointmentView,
+  type DbReader,
   iso,
   loadAppointmentView,
   loadAppointmentViews,
@@ -97,6 +98,19 @@ function validation(path: string, message: string): AppError {
 
 function invalidStatus(message: string): AppError {
   return new AppError(409, AGENDA_ERROR_CODES.invalidTransition, message);
+}
+
+/** `revision + 1` computed by the database, so concurrent writers never reuse a revision (Google push guard). */
+function bumpRevision(): SQL {
+  return sql`${agendaAppointments.revision} + 1`;
+}
+
+/**
+ * Serialises "check conflicts → write" for one professional of one tenant until the transaction ends,
+ * so two simultaneous bookings of the same slot cannot both pass the conflict check.
+ */
+async function lockProfessionalSchedule(tx: Pick<ModuleContext['db'], 'execute'>, tenantId: string, professionalId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('agenda.schedule'), hashtext(${`${tenantId}:${professionalId}`}))`);
 }
 
 /**
@@ -309,6 +323,7 @@ export class AppointmentService {
     const from = new Date(q.from);
     const to = new Date(q.to);
     assertRange(from, to);
+    const showTitles = (await this.settings(tenantId)).googleEventPrivacy === 'full';
     const e = agendaExternalEvents;
     const conds: SQL[] = [eq(e.tenantId, tenantId), ne(e.status, 'cancelled'), lt(e.startsAt, to), gt(e.endsAt, from)];
     if (q.professionalId) conds.push(eq(e.professionalId, q.professionalId));
@@ -321,7 +336,8 @@ export class AppointmentService {
     return rows.map(({ ev, calendarName }) => ({
       id: ev.id,
       professionalId: ev.professionalId,
-      title: ev.title,
+      // Titles imported while the privacy mode was "full" stay hidden once the clinic changes it.
+      title: showTitles ? ev.title : null,
       startsAt: ev.startsAt.toISOString(),
       endsAt: ev.endsAt.toISOString(),
       allDay: ev.allDay,
@@ -333,8 +349,11 @@ export class AppointmentService {
   // Conflicts & availability
   // ==============================================================================================
 
-  /** Appointments (not cancelled/no-show) and external Google events overlapping `[start, end)` for the professional. */
-  async findConflicts(tenantId: string, professionalId: string, start: Date, end: Date, excludeId?: string): Promise<AgendaConflict[]> {
+  /**
+   * Appointments (not cancelled/no-show) and external Google events overlapping `[start, end)` for the
+   * professional. Pass the transaction as `db` when the result guards a write (see `lockProfessionalSchedule`).
+   */
+  async findConflicts(tenantId: string, professionalId: string, start: Date, end: Date, excludeId?: string, db: DbReader = this.db): Promise<AgendaConflict[]> {
     const a = agendaAppointments;
     const conds: SQL[] = [
       eq(a.professionalId, professionalId),
@@ -343,9 +362,10 @@ export class AppointmentService {
       gt(a.endsAt, start),
     ];
     if (excludeId) conds.push(ne(a.id, excludeId));
-    const views = await loadAppointmentViews(this.db, tenantId, and(...conds));
+    const views = await loadAppointmentViews(db, tenantId, and(...conds));
+    const showTitles = (await this.settings(tenantId)).googleEventPrivacy === 'full';
     const e = agendaExternalEvents;
-    const external = await this.db
+    const external = await db
       .select()
       .from(e)
       .where(and(eq(e.tenantId, tenantId), eq(e.professionalId, professionalId), ne(e.status, 'cancelled'), lt(e.startsAt, end), gt(e.endsAt, start)))
@@ -363,7 +383,7 @@ export class AppointmentService {
       ...external.map((x) => ({
         type: 'external' as const,
         id: x.id,
-        title: x.title ?? 'Ocupado',
+        title: (showTitles ? x.title : null) ?? 'Ocupado',
         startsAt: x.startsAt.toISOString(),
         endsAt: x.endsAt.toISOString(),
         professionalId: x.professionalId,
@@ -438,42 +458,46 @@ export class AppointmentService {
     if (!title && !type && !patient) throw validation('body.title', 'Informe um título para o bloqueio');
     title ??= type?.name ?? (patient ? 'Consulta' : 'Bloqueio');
 
-    const conflicts = await this.findConflicts(tenantId, professional.id, startsAt, endsAt);
-    if (conflicts.length > 0 && !body.force) throw conflictError(conflicts);
-
     const requiresConfirmation = type?.requiresConfirmation ?? true;
     const status: AgendaAppointmentStatus = body.status ?? (patient && requiresConfirmation ? 'pending_confirmation' : 'confirmed');
     const syncState = await this.google.initialSyncState(tenantId, professional.id);
-    const [row] = await this.db
-      .insert(agendaAppointments)
-      .values({
-        tenantId,
-        patientId: patient?.id ?? null,
-        professionalId: professional.id,
-        typeId: type?.id ?? null,
-        kind,
-        title,
-        startsAt,
-        endsAt,
-        admissionAt,
-        locationId: body.locationId ?? null,
-        notes: body.notes ?? null,
-        patientNotes: body.patientNotes ?? null,
-        status,
-        confirmedAt: status === 'confirmed' ? now : null,
-        caseId,
-        createdBy: actor.id,
-        updatedBy: actor.id,
-        syncState,
-        origin: 'app',
-      })
-      .returning();
-    const view = await this.getView(tenantId, row!.id);
+    // Conflict check and insert in one transaction, serialised per professional (no double booking).
+    const { row, conflicts } = await this.db.transaction(async (tx) => {
+      await lockProfessionalSchedule(tx, tenantId, professional.id);
+      const found = await this.findConflicts(tenantId, professional.id, startsAt, endsAt, undefined, tx);
+      if (found.length > 0 && !body.force) throw conflictError(found);
+      const [inserted] = await tx
+        .insert(agendaAppointments)
+        .values({
+          tenantId,
+          patientId: patient?.id ?? null,
+          professionalId: professional.id,
+          typeId: type?.id ?? null,
+          kind,
+          title,
+          startsAt,
+          endsAt,
+          admissionAt,
+          locationId: body.locationId ?? null,
+          notes: body.notes ?? null,
+          patientNotes: body.patientNotes ?? null,
+          status,
+          confirmedAt: status === 'confirmed' ? now : null,
+          caseId,
+          createdBy: actor.id,
+          updatedBy: actor.id,
+          syncState,
+          origin: 'app',
+        })
+        .returning();
+      return { row: inserted!, conflicts: found };
+    });
+    const view = await this.getView(tenantId, row.id);
     await this.ctx.audit.log({
       ...audit,
       action: 'agenda.appointment.create',
       entity: 'agenda_appointment',
-      entityId: row!.id,
+      entityId: row.id,
       metadata: { kind, patientId: patient?.id ?? null, professionalId: professional.id, startsAt: startsAt.toISOString(), forced: conflicts.length > 0, conflicts: conflicts.length },
     });
     if (patient && body.notifyPatient !== false && startsAt.getTime() > now.getTime()) {
@@ -567,12 +591,6 @@ export class AppointmentService {
       changed.push('admissionAt');
     }
 
-    let conflicts: AgendaConflict[] = [];
-    if (professionalId && (timeChanged || set.professionalId)) {
-      conflicts = await this.findConflicts(tenantId, professionalId, startsAt, endsAt, row.id);
-      if (conflicts.length > 0 && !body.force) throw conflictError(conflicts);
-    }
-
     // Status: explicit, or back to "aguardando confirmação" when the time changed after a confirmation.
     let status = row.status as AgendaAppointmentStatus;
     if (body.status && body.status !== row.status) {
@@ -591,13 +609,26 @@ export class AppointmentService {
 
     if (changed.length === 0) return toStaffDto(current);
     set.updatedBy = actor.id;
-    set.revision = row.revision + 1;
     // Internal notes, patient notes and the journey link never reach the Google event.
     const affectsGoogle = changed.some((c) => c !== 'notes' && c !== 'patientNotes' && c !== 'caseId');
     if (affectsGoogle) set.syncState = row.googleEventId ? 'pending' : await this.google.initialSyncState(tenantId, professionalId);
 
+    // The slot is checked again when it moves, changes hands, or occupies the agenda again
+    // (e.g. "não compareceu" → "confirmado"); the check and the write share one transaction.
+    const blocking = (st: string) => (AGENDA_BLOCKING_STATUSES as readonly string[]).includes(st);
+    const occupiesAgain = !blocking(row.status) && blocking(status);
+    const checkConflicts = Boolean(professionalId) && blocking(status) && (timeChanged || Boolean(set.professionalId) || occupiesAgain);
+    let conflicts: AgendaConflict[] = [];
     await this.db.transaction(async (tx) => {
-      await tx.update(agendaAppointments).set(set).where(and(eq(agendaAppointments.tenantId, tenantId), eq(agendaAppointments.id, id)));
+      if (checkConflicts && professionalId) {
+        await lockProfessionalSchedule(tx, tenantId, professionalId);
+        conflicts = await this.findConflicts(tenantId, professionalId, startsAt, endsAt, row.id, tx);
+        if (conflicts.length > 0 && !body.force) throw conflictError(conflicts);
+      }
+      await tx
+        .update(agendaAppointments)
+        .set({ ...set, revision: bumpRevision() })
+        .where(and(eq(agendaAppointments.tenantId, tenantId), eq(agendaAppointments.id, id)));
       if (timeChanged) await this.resolveOpenRequests(tx, tenantId, id, 'rescheduled', actor.id, null, now);
     });
     const view = await this.getView(tenantId, id);
@@ -632,7 +663,7 @@ export class AppointmentService {
           cancelledBy: actor.id,
           cancelReason: body.reason ?? null,
           updatedBy: actor.id,
-          revision: current.row.revision + 1,
+          revision: bumpRevision(),
           syncState: current.row.googleEventId ? 'pending' : current.row.syncState,
         })
         .where(and(eq(agendaAppointments.tenantId, tenantId), eq(agendaAppointments.id, id)));
@@ -720,7 +751,7 @@ export class AppointmentService {
     await this.db.transaction(async (tx) => {
       await tx
         .update(agendaAppointments)
-        .set({ status: 'confirmed', confirmedAt: now, revision: current.row.revision + 1, syncState: current.row.googleEventId ? 'pending' : current.row.syncState })
+        .set({ status: 'confirmed', confirmedAt: now, revision: bumpRevision(), syncState: current.row.googleEventId ? 'pending' : current.row.syncState })
         .where(and(eq(agendaAppointments.tenantId, tenantId), eq(agendaAppointments.id, id)));
       await this.resolveOpenRequests(tx, tenantId, id, 'kept', patient.id, 'Paciente confirmou o horário.', now);
     });
@@ -742,6 +773,13 @@ export class AppointmentService {
 
     let requestId: string;
     await this.db.transaction(async (tx) => {
+      // Row lock: two simultaneous requests for the same appointment update one open request
+      // instead of racing on the "one open request per appointment" unique index.
+      await tx
+        .select({ id: agendaAppointments.id })
+        .from(agendaAppointments)
+        .where(and(eq(agendaAppointments.tenantId, tenantId), eq(agendaAppointments.id, id)))
+        .for('update');
       const [open] = await tx
         .select({ id: agendaRescheduleRequests.id })
         .from(agendaRescheduleRequests)
@@ -763,7 +801,7 @@ export class AppointmentService {
       if (status !== 'reschedule_requested') {
         await tx
           .update(agendaAppointments)
-          .set({ status: 'reschedule_requested', revision: current.row.revision + 1, syncState: current.row.googleEventId ? 'pending' : current.row.syncState })
+          .set({ status: 'reschedule_requested', revision: bumpRevision(), syncState: current.row.googleEventId ? 'pending' : current.row.syncState })
           .where(and(eq(agendaAppointments.tenantId, tenantId), eq(agendaAppointments.id, id)));
       }
     });
@@ -845,16 +883,18 @@ export class AppointmentService {
   // Reschedule requests (staff)
   // ==============================================================================================
 
-  async listRescheduleRequests(tenantId: string, status: 'open' | 'resolved' | 'all'): Promise<AgendaRescheduleRequestDto[]> {
+  /** Open requests oldest first (queue); resolved by resolution date and "all" newest first. Max 200. */
+  async listRescheduleRequests(tenantId: string, status: 'open' | 'resolved' | 'all', opts: { id?: string } = {}): Promise<AgendaRescheduleRequestDto[]> {
     const r = agendaRescheduleRequests;
     const conds: SQL[] = [eq(r.tenantId, tenantId)];
     if (status !== 'all') conds.push(eq(r.status, status));
+    if (opts.id) conds.push(eq(r.id, opts.id));
     const rows = await this.db
       .select({ req: r, resolverName: users.name })
       .from(r)
       .leftJoin(users, and(eq(users.id, r.resolvedBy), eq(users.tenantId, r.tenantId)))
       .where(and(...conds))
-      .orderBy(status === 'resolved' ? sql`${r.resolvedAt} desc nulls last` : asc(r.createdAt))
+      .orderBy(status === 'resolved' ? sql`${r.resolvedAt} desc nulls last` : status === 'open' ? asc(r.createdAt) : desc(r.createdAt))
       .limit(200);
     if (rows.length === 0) return [];
     const views = await loadAppointmentViews(this.db, tenantId, inArray(agendaAppointments.id, [...new Set(rows.map((x) => x.req.appointmentId))]));
@@ -917,11 +957,13 @@ export class AppointmentService {
               : 'confirmed';
       }
       await this.db.transaction(async (tx) => {
-        await this.resolveOpenRequests(tx, tenantId, req.appointmentId, body.resolution, actor.id, body.note ?? null, now);
+        const resolved = await this.resolveOpenRequests(tx, tenantId, req.appointmentId, body.resolution, actor.id, body.note ?? null, now);
+        // Someone else resolved it between the read above and this write.
+        if (resolved === 0) throw invalidStatus('Este pedido já foi resolvido.');
         if (nextStatus) {
           await tx
             .update(agendaAppointments)
-            .set({ status: nextStatus, updatedBy: actor.id, revision: view.row.revision + 1, syncState: view.row.googleEventId ? 'pending' : view.row.syncState })
+            .set({ status: nextStatus, updatedBy: actor.id, revision: bumpRevision(), syncState: view.row.googleEventId ? 'pending' : view.row.syncState })
             .where(and(eq(agendaAppointments.tenantId, tenantId), eq(agendaAppointments.id, req.appointmentId)));
         }
       });
@@ -952,11 +994,12 @@ export class AppointmentService {
     });
     const payload: AgendaRescheduleSocketPayload = { requestId, appointmentId: req.appointmentId, status: 'resolved' };
     this.ctx.realtime.toStaff(tenantId, AGENDA_SOCKET_EVENTS.rescheduleRequest, payload);
-    const [dto] = (await this.listRescheduleRequests(tenantId, 'all')).filter((x) => x.id === requestId);
+    const [dto] = await this.listRescheduleRequests(tenantId, 'all', { id: requestId });
     if (!dto) throw Errors.notFound('Pedido de remarcação não encontrado.');
     return dto;
   }
 
+  /** Resolves the open request of the appointment (if any); returns how many were resolved (0 or 1). */
   private async resolveOpenRequests(
     tx: Pick<ModuleContext['db'], 'update'>,
     tenantId: string,
@@ -965,11 +1008,13 @@ export class AppointmentService {
     resolvedBy: string | null,
     note: string | null,
     now: Date,
-  ): Promise<void> {
-    await tx
+  ): Promise<number> {
+    const rows = await tx
       .update(agendaRescheduleRequests)
       .set({ status: 'resolved', resolution, resolutionNote: note, resolvedBy, resolvedAt: now })
-      .where(and(eq(agendaRescheduleRequests.tenantId, tenantId), eq(agendaRescheduleRequests.appointmentId, appointmentId), eq(agendaRescheduleRequests.status, 'open')));
+      .where(and(eq(agendaRescheduleRequests.tenantId, tenantId), eq(agendaRescheduleRequests.appointmentId, appointmentId), eq(agendaRescheduleRequests.status, 'open')))
+      .returning({ id: agendaRescheduleRequests.id });
+    return rows.length;
   }
 
   // ==============================================================================================
@@ -1142,7 +1187,7 @@ export class AppointmentService {
           syncError: null,
           syncAttempts: 0,
           syncNextAt: null,
-          revision: row.revision + 1,
+          revision: bumpRevision(),
         })
         .where(and(eq(agendaAppointments.tenantId, tenantId), eq(agendaAppointments.id, row.id)));
       await this.resolveOpenRequests(tx, tenantId, row.id, 'rescheduled', null, 'Horário alterado no Google Agenda.', now);
@@ -1180,7 +1225,7 @@ export class AppointmentService {
           googleSyncedAt: now,
           syncState: 'synced',
           syncError: null,
-          revision: row.revision + 1,
+          revision: bumpRevision(),
         })
         .where(and(eq(agendaAppointments.tenantId, tenantId), eq(agendaAppointments.id, row.id)));
       await this.resolveOpenRequests(tx, tenantId, row.id, 'cancelled', null, 'Cancelado no Google Agenda.', now);

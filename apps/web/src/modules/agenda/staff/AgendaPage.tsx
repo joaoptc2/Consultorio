@@ -15,9 +15,9 @@ import { useT } from '@/core/i18n';
 import { cn } from '@/core/lib/cn';
 import { useModuleSettings } from '@/core/modules';
 import { useTimezone } from '@/core/tenant';
-import { Button, Card, ErrorState, Sheet } from '@/core/ui';
+import { Card, ErrorState, Sheet } from '@/core/ui';
 import { AGENDA_PARAMS } from '../api';
-import { KindLegend } from '../components/parts';
+import { KindLegend, chipClasses, primaryActionClasses } from '../components/parts';
 import { useMediaQuery, useNow } from '../hooks/dom';
 import { useGoogleCallbackNotice } from '../hooks/googleCallback';
 import { useAppointment, useAppointments, useExternalEvents, useProfessionals, useRescheduleRequests } from '../hooks/queries';
@@ -34,8 +34,10 @@ import { WeekGrid } from './WeekGrid';
 
 type DialogState = { mode: 'create'; defaults: AppointmentDialogDefaults } | { mode: 'edit'; appointment: AgendaAppointmentDto } | null;
 
-const chipBase =
-  'inline-flex h-11 shrink-0 items-center justify-center rounded-control px-4 text-[0.9375rem] font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-bg';
+/** Round outlined button of the week navigation (44px target). */
+const navButtonClasses =
+  'inline-flex size-11 shrink-0 items-center justify-center rounded-full border-[1.5px] border-border bg-surface text-text outline-none transition-colors hover:bg-surface-muted ' +
+  'focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:pointer-events-none disabled:opacity-45';
 
 export default function AgendaPage() {
   useAgendaStaffRealtime();
@@ -183,33 +185,46 @@ export default function AgendaPage() {
 
   return (
     <div className="pb-10">
-      {/* Header */}
+      {/* Header: range · title | week navigation · Google chip · new */}
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div className="min-w-0">
-          <p className="text-[0.9375rem] leading-snug text-text-muted" aria-live="polite">
+          <p className="text-[0.8125rem] leading-snug text-text-muted" aria-live="polite">
             {rangeLabel}
           </p>
-          <h1 className="font-heading text-[2rem] font-bold leading-[1.15] tracking-[-0.01em] text-text sm:text-[2.25rem]">{t('agenda.staff.title')}</h1>
+          <h1 className="mt-1 font-heading text-[1.875rem] font-bold leading-[1.15] tracking-[-0.01em] text-text">{t('agenda.staff.title')}</h1>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5">
+          <div role="group" aria-label={t('agenda.staff.weekNav')} className="flex items-center gap-1.5">
+            <button type="button" onClick={() => goToWeek(addDays(monday, -7))} aria-label={t('agenda.staff.prevWeek')} className={navButtonClasses}>
+              <ChevronLeft className="size-5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => goToWeek(null)}
+              disabled={isCurrentWeek}
+              title={isCurrentWeek ? undefined : t('agenda.staff.backToToday')}
+              className={cn(navButtonClasses, 'w-auto px-4 text-[0.8125rem] font-semibold')}
+            >
+              {t('agenda.staff.today')}
+            </button>
+            <button type="button" onClick={() => goToWeek(addDays(monday, 7))} aria-label={t('agenda.staff.nextWeek')} className={navButtonClasses}>
+              <ChevronRight className="size-5" aria-hidden="true" />
+            </button>
+          </div>
           <GoogleSyncChip onOpen={() => setGoogleOpen(true)} />
           {canWrite ? (
-            <Button leftIcon={Plus} className="h-11 px-[1.375rem] text-[0.9375rem] font-bold" onClick={() => openCreate()}>
+            <button type="button" className={primaryActionClasses} onClick={() => openCreate()}>
+              <Plus className="size-[1.125rem]" strokeWidth={2.25} aria-hidden="true" />
               {t('agenda.staff.new')}
-            </Button>
+            </button>
           ) : null}
         </div>
       </header>
 
-      {/* Filters · requests · week navigation · legend */}
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-        <div role="group" aria-label={t('agenda.staff.filters')} className="-mx-1 flex max-w-full gap-2 overflow-x-auto px-1 py-0.5">
-          <button
-            type="button"
-            aria-pressed={!professionalId}
-            onClick={() => setFilter(null)}
-            className={cn(chipBase, !professionalId ? 'bg-primary text-primary-fg' : 'border-[1.5px] border-border bg-surface text-text hover:bg-surface-muted')}
-          >
+      {/* Professional filter · reschedule requests · legend */}
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div role="group" aria-label={t('agenda.staff.filters')} className="-mx-1 flex max-w-full gap-2 overflow-x-auto px-1 py-1">
+          <button type="button" aria-pressed={!professionalId} onClick={() => setFilter(null)} className={chipClasses(!professionalId)}>
             {t('agenda.staff.filterAll')}
           </button>
           {professionals.map((professional) => {
@@ -221,7 +236,7 @@ export default function AgendaPage() {
                 aria-pressed={active}
                 title={professional.name}
                 onClick={() => setFilter(active ? null : professional.id)}
-                className={cn(chipBase, active ? 'bg-primary text-primary-fg' : 'border-[1.5px] border-border bg-surface text-text hover:bg-surface-muted')}
+                className={chipClasses(active)}
               >
                 {professional.shortName}
               </button>
@@ -233,45 +248,22 @@ export default function AgendaPage() {
             <button
               type="button"
               onClick={() => setRequestsOpen(true)}
-              className="inline-flex h-11 items-center gap-2 rounded-control bg-warning-soft px-4 text-[0.875rem] font-semibold text-warning transition-opacity hover:opacity-85"
+              className={cn(
+                "relative inline-flex h-10 items-center gap-2 rounded-control bg-warning-soft px-4 text-[0.8125rem] font-semibold text-warning outline-none transition-opacity hover:opacity-85 after:absolute after:-inset-y-0.5 after:inset-x-0 after:content-['']",
+                'focus-visible:ring-2 focus-visible:ring-warning focus-visible:ring-offset-2 focus-visible:ring-offset-bg',
+                isXl && !selectedId && 'xl:hidden',
+              )}
             >
               <CalendarClock className="size-4" aria-hidden="true" />
               {t.plural('agenda.staff.requestsButton', openRequests)}
             </button>
           ) : null}
-          <div role="group" aria-label={t('agenda.staff.weekNav')} className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => goToWeek(addDays(monday, -7))}
-              aria-label={t('agenda.staff.prevWeek')}
-              className="inline-flex size-11 items-center justify-center rounded-full border-[1.5px] border-border bg-surface text-text transition-colors hover:bg-surface-muted"
-            >
-              <ChevronLeft className="size-5" aria-hidden="true" />
-            </button>
-            {!isCurrentWeek ? (
-              <button
-                type="button"
-                onClick={() => goToWeek(null)}
-                className="inline-flex h-11 items-center rounded-control border-[1.5px] border-border bg-surface px-4 text-[0.875rem] font-semibold text-text transition-colors hover:bg-surface-muted"
-              >
-                {t('agenda.staff.today')}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => goToWeek(addDays(monday, 7))}
-              aria-label={t('agenda.staff.nextWeek')}
-              className="inline-flex size-11 items-center justify-center rounded-full border-[1.5px] border-border bg-surface text-text transition-colors hover:bg-surface-muted"
-            >
-              <ChevronRight className="size-5" aria-hidden="true" />
-            </button>
-          </div>
           <KindLegend className="hidden md:flex" />
         </div>
       </div>
 
       {/* Grid / list + detail */}
-      <div className="mt-5 xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start xl:gap-6">
+      <div className="mt-[1.125rem] xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start xl:gap-[1.375rem]">
         <div className="min-w-0">
           {appointmentsQuery.isError && !appointmentsQuery.data ? (
             <Card padding="none">
@@ -315,12 +307,12 @@ export default function AgendaPage() {
             ) : (
               <>
                 <Card padding="md">
-                  <h2 className="text-base font-bold text-text">{t('agenda.staff.selectHint.title')}</h2>
+                  <h2 className="font-sans text-base font-bold text-text">{t('agenda.staff.selectHint.title')}</h2>
                   <p className="mt-1.5 text-sm leading-relaxed text-text-muted">{t('agenda.staff.selectHint.description')}</p>
                 </Card>
                 {openRequests > 0 ? (
                   <Card as="section" padding="md" aria-labelledby="agenda-requests-title">
-                    <h2 id="agenda-requests-title" className="text-base font-bold text-text">
+                    <h2 id="agenda-requests-title" className="font-sans text-base font-bold text-text">
                       {t('agenda.requests.title')}
                     </h2>
                     <p className="mb-3 mt-1 text-sm text-text-muted">{t('agenda.requests.description')}</p>

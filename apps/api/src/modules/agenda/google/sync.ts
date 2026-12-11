@@ -437,6 +437,8 @@ export class GoogleSync {
     const timeMin = new Date(now.getTime() - FULL_SYNC_DAYS * DAY);
     let full = data.full === true || !link.syncToken;
     const hadError = link.lastError !== null;
+    // External ("Ocupado") blocks added/changed/removed: the team grid refreshes them via `agenda:sync`.
+    let externalChanged = false;
 
     try {
       let syncToken: string | null = null;
@@ -446,7 +448,8 @@ export class GoogleSync {
         try {
           syncToken = await this.listAll(conn, link, full ? { timeMin: timeMin.toISOString() } : { syncToken: link.syncToken }, async (event) => {
             if (full) seen.add(event.id);
-            await this.applyEvent(tenantId, link, event, { timezone, privacy: settings.googleEventPrivacy, now });
+            const result = await this.applyEvent(tenantId, link, event, { timezone, privacy: settings.googleEventPrivacy, now });
+            if (result === 'external' || result === 'external_removed') externalChanged = true;
           });
           break;
         } catch (err) {
@@ -462,13 +465,17 @@ export class GoogleSync {
         // Full sync: external events of this calendar not returned anymore were deleted in Google.
         const e = agendaExternalEvents;
         const stale = and(eq(e.tenantId, tenantId), eq(e.calendarLinkId, link.id), gte(e.endsAt, timeMin));
-        await this.db.delete(e).where(seen.size > 0 ? and(stale, notInArray(e.googleEventId, [...seen])) : stale);
+        const removed = await this.db
+          .delete(e)
+          .where(seen.size > 0 ? and(stale, notInArray(e.googleEventId, [...seen])) : stale)
+          .returning({ id: e.id });
+        if (removed.length > 0) externalChanged = true;
       }
       await this.db
         .update(agendaCalendarLinks)
         .set({ syncToken, lastPullAt: now, ...(full ? { lastFullSyncAt: now } : {}), lastError: null })
         .where(and(eq(agendaCalendarLinks.tenantId, tenantId), eq(agendaCalendarLinks.id, link.id)));
-      if (hadError) await this.emitSync(tenantId);
+      if (hadError || externalChanged) await this.emitSync(tenantId);
     } catch (err) {
       const message = err instanceof ConnectionUnavailable ? err.message : googleErrorMessage(err);
       this.ctx.logger.warn({ err, linkId }, 'agenda: google pull failed');

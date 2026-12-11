@@ -44,9 +44,12 @@ export function iso(d: Date | null | undefined): string | null {
   return d ? d.toISOString() : null;
 }
 
+/** Anything that can run a select: the module db or a transaction (`db.transaction(tx => …)`). */
+export type DbReader = Pick<Db, 'select'>;
+
 /** Loads appointments of the tenant matching `where` (always combined with the tenant filter). */
 export async function loadAppointmentViews(
-  db: Db,
+  db: DbReader,
   tenantId: string,
   where?: SQL,
   opts: { orderBy?: 'asc' | 'desc'; limit?: number } = {},

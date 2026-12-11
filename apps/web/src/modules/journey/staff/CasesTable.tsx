@@ -76,7 +76,7 @@ export function CasesTable({ rows, loading = false, skeletonRows = 5, caption, c
                   <tr key={`sk${i}`} className="border-b border-border last:border-0">
                     {[0, 1, 2, 3, 4].map((c) => (
                       <td key={c} className={cn('py-[1.125rem]', c === 0 ? 'pl-3 pr-4' : 'pr-4')}>
-                        <Skeleton className={cn('h-4', c === 3 ? 'w-28 rounded-full' : 'w-full max-w-[9rem]')} />
+                        <Skeleton className={cn('h-4', c === 3 ? 'w-28 rounded-full!' : 'w-full max-w-[9rem]')} />
                         {c === 0 ? <Skeleton className="mt-1.5 h-3.5 w-20" /> : null}
                       </td>
                     ))}
@@ -118,7 +118,7 @@ export function CasesTable({ rows, loading = false, skeletonRows = 5, caption, c
               <li key={`sk${i}`} className="flex flex-col gap-2 py-4">
                 <Skeleton className="h-4 w-40" />
                 <Skeleton className="h-3.5 w-56" />
-                <Skeleton className="h-6 w-32 rounded-full" />
+                <Skeleton className="h-6 w-32 rounded-full!" />
               </li>
             ))
           : rows.map((row) => (

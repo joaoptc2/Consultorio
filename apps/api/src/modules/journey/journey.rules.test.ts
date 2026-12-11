@@ -141,9 +141,25 @@ describe('journey rules — phase, status, next step', () => {
   });
 
   it('computes the pending label of the patient summary', () => {
-    expect(computePendingLabel(examsMariana(), [], clock)).toBe('Hemograma e coagulograma');
-    expect(computePendingLabel([], [task('Parar de fumar', { dueAt: at(-2) })], clock)).toBe('Parar de fumar');
-    expect(computePendingLabel([], [], clock)).toBeNull();
+    expect(computePendingLabel(kase(), examsMariana(), [], clock)).toBe('Hemograma e coagulograma');
+    expect(computePendingLabel(kase(), [], [task('Parar de fumar', { dueAt: at(-2) })], clock)).toBe('Parar de fumar');
+    expect(computePendingLabel(kase(), [], [], clock)).toBeNull();
+    // Pre-op without a date still asks for the exams (the phase pill says "exames pendentes" too).
+    expect(computePendingLabel(kase({ surgeryAt: null }), examsMariana(), [], clock)).toBe('Hemograma e coagulograma');
+  });
+
+  it('keeps the pending label consistent with the phase (regression: exams pending in evaluation and post-op)', () => {
+    // Evaluation (surgery not booked): template exams are not due yet — the pill says "Avaliação feita".
+    expect(computePendingLabel(kase({ status: 'evaluation', surgeryAt: null }), examsMariana(), [], clock)).toBeNull();
+    // Post-op: missing pre-op exams and never-ticked pre-op tasks are moot; overdue post-op tasks count.
+    const preTask = task('Comprar o sutiã cirúrgico', { dueAt: at(-10) });
+    const curativo = task('Foto do 3º curativo', { phase: 'post', kind: 'upload', dueAt: at(-1) });
+    const post = kase({ status: 'post_op', surgeryAt: at(-19) });
+    expect(computePendingLabel(post, examsMariana(), [preTask], clock)).toBeNull();
+    expect(computePendingLabel(post, examsMariana(), [preTask, curativo], clock)).toBe('Foto do 3º curativo');
+    // Surgery already started today (status not advanced yet): post-op rules apply.
+    expect(computePendingLabel(kase({ surgeryAt: new Date(NOW.getTime() - 3_600_000) }), examsMariana(), [], clock)).toBeNull();
+    expect(computePendingLabel(kase({ status: 'completed' }), examsMariana(), [], clock)).toBeNull();
   });
 });
 

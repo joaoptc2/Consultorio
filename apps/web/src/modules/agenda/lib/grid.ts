@@ -108,12 +108,24 @@ export interface LanePlacement<T> extends LaneInput<T> {
   lane: number;
   /** Columns of the overlap group (width = 1 / lanes). */
   lanes: number;
+  /**
+   * Nesting level inside its lane (0 = own lane). An item that starts well after everything it
+   * overlaps (≥ `STACK_MIN_GAP` minutes) is drawn on top of the earlier item, indented, instead of
+   * splitting the column — so a long surgery keeps its width and its text when a consultation
+   * lands in its last hours.
+   */
+  nest: number;
 }
 
+/** Minimum start difference (minutes) for an overlapping item to nest instead of taking a lane. */
+export const STACK_MIN_GAP = 60;
+
 /**
- * Side-by-side layout of overlapping items of one day (interval partitioning). Items that overlap
- * — directly or through a chain — form a group; each gets the first free lane, and every item of
- * the group shares the group's lane count. Touching items (end = next start) do not overlap.
+ * Layout of overlapping items of one day. Items that overlap — directly or through a chain — form
+ * a group. An item that starts at least `STACK_MIN_GAP` after every item still running nests on top
+ * of the most recent one (same lane, `nest + 1`); otherwise it takes the first free lane (interval
+ * partitioning). Every item of a group shares the group's lane count. Touching items
+ * (end = next start) do not overlap.
  */
 export function assignLanes<T>(items: readonly LaneInput<T>[]): LanePlacement<T>[] {
   const sorted = [...items].sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);
@@ -123,7 +135,7 @@ export function assignLanes<T>(items: readonly LaneInput<T>[]): LanePlacement<T>
   let groupEnd = -Infinity;
 
   const flush = () => {
-    for (const placed of group) placed.lanes = laneEnds.length;
+    for (const placed of group) placed.lanes = Math.max(1, laneEnds.length);
     out.push(...group);
     group = [];
     laneEnds = [];
@@ -131,24 +143,41 @@ export function assignLanes<T>(items: readonly LaneInput<T>[]): LanePlacement<T>
 
   for (const input of sorted) {
     if (input.startMin >= groupEnd && group.length > 0) flush();
-    let lane = laneEnds.findIndex((end) => end <= input.startMin);
-    if (lane === -1) {
-      lane = laneEnds.length;
-      laneEnds.push(input.endMin);
+    const running = group.filter((placed) => placed.endMin > input.startMin);
+    const canNest = running.length > 0 && running.every((placed) => input.startMin - placed.startMin >= STACK_MIN_GAP);
+    if (canNest) {
+      const parent = running.reduce((best, placed) =>
+        placed.nest > best.nest || (placed.nest === best.nest && placed.startMin > best.startMin) ? placed : best,
+      );
+      laneEnds[parent.lane] = Math.max(laneEnds[parent.lane] ?? 0, input.endMin);
+      group.push({ ...input, lane: parent.lane, lanes: 1, nest: parent.nest + 1 });
     } else {
-      laneEnds[lane] = input.endMin;
+      let lane = laneEnds.findIndex((end) => end <= input.startMin);
+      if (lane === -1) {
+        lane = laneEnds.length;
+        laneEnds.push(input.endMin);
+      } else {
+        laneEnds[lane] = input.endMin;
+      }
+      group.push({ ...input, lane, lanes: 1, nest: 0 });
     }
-    group.push({ ...input, lane, lanes: 1 });
     groupEnd = group.length === 1 ? input.endMin : Math.max(groupEnd, input.endMin);
   }
   if (group.length > 0) flush();
   return out;
 }
 
-/** Horizontal placement in % of the column for a lane (with a small gutter between lanes). */
-export function laneStyle(lane: number, lanes: number): { left: string; width: string } {
-  const width = 100 / Math.max(1, lanes);
-  return { left: `${lane * width}%`, width: `${width}%` };
+/** Share of the lane width a nested item is shifted right by (level 1: 40%, level 2: 64%…). */
+export function nestOffset(nest: number): number {
+  return nest <= 0 ? 0 : 1 - 0.6 ** nest;
+}
+
+/** Horizontal placement in % of the column for a lane (and nesting level inside it). */
+export function laneStyle(lane: number, lanes: number, nest = 0): { left: string; width: string } {
+  const laneWidth = 100 / Math.max(1, lanes);
+  const offset = laneWidth * nestOffset(nest);
+  const round = (value: number) => Math.round(value * 1000) / 1000;
+  return { left: `${round(lane * laneWidth + offset)}%`, width: `${round(laneWidth - offset)}%` };
 }
 
 /** Position of the "now" line in the window, or null when outside it. */

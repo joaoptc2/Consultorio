@@ -1,7 +1,8 @@
 /**
  * Keeps agenda screens fresh from Socket.IO (docs/modules/agenda.md → Tempo real):
  * - `agenda:appointment` → staff room + the patient's own room;
- * - `agenda:reschedule-request` and `agenda:sync` → staff room.
+ * - `agenda:reschedule-request` and `agenda:sync` → staff room (`agenda:sync` also refreshes the
+ *   Google busy blocks of the grid).
  * Several components may mount these hooks at once; invalidations use `cancelRefetch: false`, so
  * concurrent calls never restart a request already in flight.
  */
@@ -26,6 +27,10 @@ export function handleSyncEvent(qc: QueryClient, payload: Partial<AgendaSyncSock
     qc.setQueryData<AgendaGoogleStatusDto>(agendaKeys.googleStatus, (current) => (current ? { ...current, overall: payload.overall! } : current));
   }
   void qc.invalidateQueries({ queryKey: agendaKeys.google }, { cancelRefetch: false });
+  // A pull may have imported, moved or removed Google busy blocks ("Ocupado") shown on the grid
+  // and used by the availability of the new appointment dialog.
+  void qc.invalidateQueries({ queryKey: agendaKeys.externalAll }, { cancelRefetch: false });
+  void qc.invalidateQueries({ queryKey: agendaKeys.availabilityAll }, { cancelRefetch: false });
 }
 
 /** Team screens (grid, today panel, KPIs, requests, Google chip). */

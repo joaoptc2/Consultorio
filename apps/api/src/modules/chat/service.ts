@@ -337,7 +337,7 @@ export class ChatServiceImpl implements ChatService {
 
   /** Keyset page (newest first in the database, returned oldest → newest). */
   async listMessages(tenantId: string, conversationId: string, query: { before?: string; limit: number }): Promise<ChatMessagePage> {
-    const cursor = decodeCursor(query.before);
+    const cursor = decodeCursor(query.before, 'before');
     const conditions: SQL[] = [eq(chatMessages.tenantId, tenantId), eq(chatMessages.conversationId, conversationId)];
     if (cursor) conditions.push(olderThan(chatMessages.createdAt, chatMessages.id, cursor));
     const rows = await this.db
